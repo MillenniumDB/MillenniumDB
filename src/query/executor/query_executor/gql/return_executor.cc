@@ -78,7 +78,9 @@ void ReturnExecutor::print(std::ostream& os, std::ostream& escaped_os, ObjectId 
 {
     switch (GQL_OID::get_generic_sub_type(oid)) {
     case GQL_OID::GenericSubType::STRING_SIMPLE:
-        Conversions::debug_print(os, oid);
+        os << '"';
+        Conversions::print_string(oid, escaped_os);
+        os << '"';
         break;
     case GQL_OID::GenericSubType::LIST:
     case GQL_OID::GenericSubType::DICTIONARY:
