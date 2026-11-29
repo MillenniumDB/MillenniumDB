@@ -1828,39 +1828,23 @@ std::any QueryVisitor::visitIntegerLiteral(GQLParser::IntegerLiteralContext* ctx
 std::any QueryVisitor::visitGqlUnaryExpression(GQLParser::GqlUnaryExpressionContext* ctx)
 {
     LOG_VISITOR
-    std::string integer_str = ctx->expressionAtom()->getText();
+    visit(ctx->expressionAtom());
 
-    integer_str.erase(std::remove(integer_str.begin(), integer_str.end(), '_'), integer_str.end());
-
-    if (integer_str.size() > 2) {
-        std::string integer_prefix = integer_str.substr(0, 2);
-        std::string integer_suffix = integer_str.substr(2);
-
-        if (integer_prefix == "0b") {
-            uint64_t integer = std::stoull(integer_suffix, nullptr, 2);
-            ObjectId oid = Common::Conversions::pack_int(integer);
-            current_expr = std::make_unique<ExprTerm>(oid);
-            return 0;
-        } else if (integer_prefix == "0o") {
-            uint64_t integer = std::stoull(integer_suffix, nullptr, 8);
-            ObjectId oid = Common::Conversions::pack_int(integer);
-            current_expr = std::make_unique<ExprTerm>(oid);
-            return 0;
-        } else if (integer_prefix == "0x") {
-            uint64_t integer = std::stoull(integer_suffix, nullptr, 16);
-            ObjectId oid = Common::Conversions::pack_int(integer);
-            current_expr = std::make_unique<ExprTerm>(oid);
-            return 0;
+    if (ctx->unaryOperator()->EXCLAMATION_MARK()) {
+        current_expr = std::make_unique<ExprNot>(std::move(current_expr));
+    } else if (ctx->unaryOperator()->MINUS_SIGN()) {
+        // a negative number stays a constant, as lists keep only constants
+        auto term = dynamic_cast<ExprTerm*>(current_expr.get());
+        auto type = term ? Conversions::calculate_optype(term->term) : Conversions::OpType::INVALID;
+        if (type == Conversions::OpType::INTEGER) {
+            term->term = Conversions::pack_int(-Conversions::unpack_int(term->term));
+        } else if (type == Conversions::OpType::FLOAT) {
+            term->term = Conversions::pack_float(-Conversions::unpack_float(term->term));
+        } else {
+            auto zero = std::make_unique<ExprTerm>(Conversions::pack_int(0));
+            current_expr = std::make_unique<ExprSubtraction>(std::move(zero), std::move(current_expr));
         }
     }
-    ObjectId oid;
-    uint64_t integer = std::stoull(integer_str);
-    if (ctx->unaryOperator()->MINUS_SIGN()) {
-        oid = Common::Conversions::pack_int(-integer);
-    } else {
-        oid = Common::Conversions::pack_int(integer);
-    }
-    current_expr = std::make_unique<ExprTerm>(oid);
     return 0;
 }
 
