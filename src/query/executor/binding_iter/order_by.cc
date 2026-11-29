@@ -1,5 +1,6 @@
 #include "order_by.h"
 
+#include "query/exceptions.h"
 #include "system/buffer_manager.h"
 
 using namespace std;
@@ -16,7 +17,12 @@ OrderBy::OrderBy(
     first_file_id(buffer_manager.get_tmp_file_id()),
     second_file_id(buffer_manager.get_tmp_file_id()),
     compare(_compare)
-{ }
+{
+    // a row and the tuple count have to fit in one page
+    if (order_info.saved_vars.size() > (PPage::SIZE - sizeof(uint64_t)) / sizeof(ObjectId)) {
+        throw QuerySemanticException("Too many variables to sort");
+    }
+}
 
 OrderBy::~OrderBy()
 {
