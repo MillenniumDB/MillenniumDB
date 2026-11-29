@@ -151,6 +151,7 @@ void PathBindingIterConstructor::visit(OpReturn& op_return)
     }
 
     if (op_return.op_order_by != nullptr) {
+        order_by_after_return = true;
         op_return.op_order_by->accept_visitor(*this);
     }
 }
@@ -244,8 +245,15 @@ void PathBindingIterConstructor::handle_order_by(
         tmp_iter = std::make_unique<ExprEvaluator>(std::move(tmp_iter), std::move(exprs_to_eval));
     }
 
-    for (auto& var : return_op_vars) {
-        order_saved_vars.insert(var);
+    if (order_by_after_return) {
+        for (auto& var : return_op_vars) {
+            order_saved_vars.insert(var);
+        }
+    } else {
+        // an ORDER BY statement sorts whole rows, so later statements still see every variable
+        for (uint_fast32_t i = 0; i < get_query_ctx().get_var_size(); i++) {
+            order_saved_vars.insert(VarId(i));
+        }
     }
     if (null_order[0]) {
         tmp_iter = std::make_unique<OrderBy>(
