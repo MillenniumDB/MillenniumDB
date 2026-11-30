@@ -1,0 +1,1 @@
+RETURN RECORD {a: 'x'} AS a

@@ -120,6 +120,13 @@ public:
     std::any visitBindingTableExpression(GQLParser::BindingTableExpressionContext* ctx) override;
     std::any visitStartTransactionCommand(GQLParser::StartTransactionCommandContext* ctx) override;
     std::any visitEndTransactionCommand(GQLParser::EndTransactionCommandContext* ctx) override;
+    std::any visitByteStringLiteral(GQLParser::ByteStringLiteralContext* ctx) override;
+    std::any visitTemporalLiteral(GQLParser::TemporalLiteralContext* ctx) override;
+    std::any visitDurationLiteral(GQLParser::DurationLiteralContext* ctx) override;
+    std::any visitRecordLiteral(GQLParser::RecordLiteralContext* ctx) override;
+    std::any visitRecordValueConstructor(GQLParser::RecordValueConstructorContext* ctx) override;
+    std::any visitPathValueConstructor(GQLParser::PathValueConstructorContext* ctx) override;
+    std::any visitGqlParameterExpression(GQLParser::GqlParameterExpressionContext* ctx) override;
 
     std::any visitPrimitiveResultStatement(GQLParser::PrimitiveResultStatementContext* ctx) override;
     std::any visitReturnStatementBody(GQLParser::ReturnStatementBodyContext* ctx) override;
@@ -201,6 +208,7 @@ public:
     std::any visitIntegerLiteral(GQLParser::IntegerLiteralContext* ctx) override;
     std::any visitFloatLiteral(GQLParser::FloatLiteralContext* ctx) override;
     std::any visitBooleanLiteral(GQLParser::BooleanLiteralContext* ctx) override;
+    std::any visitNullLiteral(GQLParser::NullLiteralContext* ctx) override;
     std::any visitGqlUnaryExpression(GQLParser::GqlUnaryExpressionContext* ctx) override;
     std::any visitListValueConstructor(GQLParser::ListValueConstructorContext* ctx) override;
     std::any visitListLiteral(GQLParser::ListLiteralContext* ctx) override;
