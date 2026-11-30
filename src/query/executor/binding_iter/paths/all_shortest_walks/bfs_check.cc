@@ -164,7 +164,6 @@ bool BFSCheck::expand_neighbors(const SearchState& current_state)
                                              new_iter_transition
                                          )
                                          .first;
-                open.push(reached_state.operator->());
 
                 // Check if path is solution
                 if (reached_state->node_id == end_object_id && automaton.is_final_state[transition.to]) {
@@ -176,6 +175,8 @@ bool BFSCheck::expand_neighbors(const SearchState& current_state)
                         solution_found = reached_state.operator->();
                         return true;
                     }
+                } else if (optimal_distance == UINT64_MAX) {
+                    open.push(reached_state.operator->());
                 }
             }
         }
