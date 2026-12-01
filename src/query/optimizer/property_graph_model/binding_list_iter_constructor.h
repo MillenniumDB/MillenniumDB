@@ -64,6 +64,9 @@ private:
 
     std::vector<VarId> return_op_vars;
 
+    // true for the ORDER BY after RETURN, which needs only return_op_vars
+    bool order_by_after_return = false;
+
     std::set<VarId> group_vars;
     bool has_group_by = false;
 
