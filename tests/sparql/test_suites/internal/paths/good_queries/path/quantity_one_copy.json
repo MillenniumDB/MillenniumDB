@@ -1,0 +1,12 @@
+{
+    "head": { "vars": [ "x" ] },
+    "results": {
+        "bindings": [
+            { "x": { "type": "uri", "value": "http://www.path.com/Al" }},
+            { "x": { "type": "uri", "value": "http://www.path.com/Jane" }},
+            { "x": { "type": "uri", "value": "http://www.path.com/Joe" }},
+            { "x": { "type": "uri", "value": "http://www.path.com/O1" }},
+            { "x": { "type": "uri", "value": "http://www.path.com/O2" }}
+        ]
+    }
+}

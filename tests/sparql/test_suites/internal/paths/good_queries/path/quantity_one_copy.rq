@@ -1,0 +1,6 @@
+PREFIX path: <http://www.path.com/>
+
+SELECT ?x
+WHERE {
+    path:Al path:knows{1}/path:knows{,1}/path:owns{0,} ?x
+}

@@ -1219,17 +1219,9 @@ Any QueryVisitor::visitPathAtomSimple(MQL_Parser::PathAtomSimpleContext* ctx)
         return 0;
     } else if (suffix->op == nullptr) {
         // {min, max}
-        std::vector<std::unique_ptr<RegularPathExpr>> seq;
         unsigned min = std::stoul(suffix->min->getText());
         unsigned max = std::stoul(suffix->max->getText());
-        unsigned i = 0;
-        for (; i < min; i++) {
-            seq.push_back(current_path->clone());
-        }
-        for (; i < max; i++) {
-            seq.push_back(std::make_unique<PathOptional>(current_path->clone()));
-        }
-        current_path = std::make_unique<PathSequence>(std::move(seq));
+        current_path = PathSequence::repeat(*current_path, min, max);
     } else if (suffix->op->getText() == "*") {
         current_path = std::make_unique<PathKleeneStar>(std::move(current_path));
     } else if (suffix->op->getText() == "+") {
@@ -1256,17 +1248,9 @@ Any QueryVisitor::visitPathAtomAlternatives(MQL_Parser::PathAtomAlternativesCont
         // no suffix
     } else if (suffix->op == nullptr) {
         // {min, max}
-        std::vector<std::unique_ptr<RegularPathExpr>> seq;
         unsigned min = std::stoul(suffix->min->getText());
         unsigned max = std::stoul(suffix->max->getText());
-        unsigned i = 0;
-        for (; i < min; i++) {
-            seq.push_back(current_path->clone());
-        }
-        for (; i < max; i++) {
-            seq.push_back(std::make_unique<PathOptional>(current_path->clone()));
-        }
-        current_path = std::make_unique<PathSequence>(std::move(seq));
+        current_path = PathSequence::repeat(*current_path, min, max);
     } else if (suffix->op->getText() == "*") {
         current_path = std::make_unique<PathKleeneStar>(std::move(current_path));
     } else if (suffix->op->getText() == "+") {
