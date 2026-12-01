@@ -2112,38 +2112,23 @@ Any QueryVisitor::visitPathEltOrInverse(SparqlParser::PathEltOrInverseContext* c
 
     if (mod) {
         if (mod->pathQuantity()) {
-            std::vector<std::unique_ptr<RegularPathExpr>> seq;
             if (mod->pathQuantity()->pathQuantityExact()) {
                 unsigned exact = std::stoul(mod->pathQuantity()->pathQuantityExact()->INTEGER()->getText());
-                for (unsigned i = 0; i < exact; i++) {
-                    seq.push_back(current_path->clone());
-                }
+                current_path = PathSequence::repeat(*current_path, exact, exact);
             }
             else if (mod->pathQuantity()->pathQuantityRange()) {
                 unsigned min = std::stoul(mod->pathQuantity()->pathQuantityRange()->min->getText());
                 unsigned max = std::stoul(mod->pathQuantity()->pathQuantityRange()->max->getText());
-                unsigned i = 0;
-                for (; i < min; i++) {
-                    seq.push_back(current_path->clone());
-                }
-                for (; i < max; i++) {
-                    seq.push_back(std::make_unique<PathOptional>(current_path->clone()));
-                }
+                current_path = PathSequence::repeat(*current_path, min, max);
             }
             else if (mod->pathQuantity()->pathQuantityMax()) {
                 unsigned max = std::stoul(mod->pathQuantity()->pathQuantityMax()->max->getText());
-                for (unsigned i = 0; i < max; i++) {
-                    seq.push_back(std::make_unique<PathOptional>(current_path->clone()));
-                }
+                current_path = PathSequence::repeat(*current_path, 0, max);
             }
             else if (mod->pathQuantity()->pathQuantityMin()) {
                 unsigned min = std::stoul(mod->pathQuantity()->pathQuantityMin()->min->getText());
-                for (unsigned i = 0; i < min; i++) {
-                    seq.push_back(current_path->clone());
-                }
-                seq.push_back(std::make_unique<PathKleeneStar>(current_path->clone()));
+                current_path = PathSequence::repeat(*current_path, min, std::nullopt);
             }
-            current_path = std::make_unique<PathSequence>(std::move(seq));
         } else {
             switch(mod->getText()[0]) {
             case '*':

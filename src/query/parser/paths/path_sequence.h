@@ -1,9 +1,13 @@
 #pragma once
 
-#include <vector>
-#include <memory>
 #include <algorithm>
+#include <memory>
+#include <optional>
+#include <vector>
 
+#include "query/exceptions.h"
+#include "query/parser/paths/path_kleene_star.h"
+#include "query/parser/paths/path_optional.h"
 #include "query/parser/paths/regular_path_expr.h"
 
 class PathSequence : public RegularPathExpr {
@@ -19,6 +23,35 @@ public:
     PathSequence(std::vector<std::unique_ptr<RegularPathExpr>>&& _sequence) :
         sequence    (std::move(_sequence)),
         is_nullable (get_nullable(sequence)) { }
+
+    // path{min,max}, or path{min,} when max is empty
+    static std::unique_ptr<RegularPathExpr>
+        repeat(const RegularPathExpr& path, unsigned min, std::optional<unsigned> max)
+    {
+        if (max && *max < min) {
+            throw QuerySemanticException("The lower bound in the quantifier is greater than the upper bound."
+            );
+        }
+        if (max == 0u) {
+            throw NotSupportedException("Path quantity 0");
+        }
+        std::vector<std::unique_ptr<RegularPathExpr>> sequence;
+        for (unsigned i = 0; i < min; i++) {
+            sequence.push_back(path.clone());
+        }
+        if (max) {
+            for (unsigned i = min; i < *max; i++) {
+                sequence.push_back(std::make_unique<PathOptional>(path.clone()));
+            }
+        } else {
+            sequence.push_back(std::make_unique<PathKleeneStar>(path.clone()));
+        }
+        // one copy is the path itself, as the rewriters expect a sequence to have two parts
+        if (sequence.size() == 1) {
+            return std::move(sequence[0]);
+        }
+        return std::make_unique<PathSequence>(std::move(sequence));
+    }
 
     std::unique_ptr<RegularPathExpr> clone() const override {
         std::vector<std::unique_ptr<RegularPathExpr>> sequence_clone;
