@@ -6,15 +6,17 @@ Repetition::Repetition(
     std::unique_ptr<PathBindingIter> child_iter,
     uint64_t lower,
     std::optional<uint64_t> upper,
-    bool trail,
+    GQL::PathMode::Restrictor restrictor,
     bool once
 ) :
     child_iter(std::move(child_iter)),
     lower(lower),
-    // TRAIL needs no cap: no edge repeats, and an iteration that adds nothing goes no further
-    upper(upper.value_or(trail ? UINT64_MAX : MAX_REPETITIONS)),
-    trail(trail),
-    once(trail && once)
+    // a restrictor needs no cap: no edge or no node repeats, and an iteration that adds nothing
+    // goes no further
+    upper(upper.value_or(restrictor != GQL::PathMode::DEFAULT ? UINT64_MAX : MAX_REPETITIONS)),
+    restrictor(restrictor),
+    restricted(restrictor != GQL::PathMode::DEFAULT),
+    once(restricted && once)
 { }
 
 void Repetition::begin(Binding& binding)
@@ -69,17 +71,17 @@ std::unique_ptr<PathBinding> Repetition::add_iteration(const PathBinding& iterat
 {
     // The search only goes on from an element the first time it is reached. Below the lower bound
     // the number of iterations counts too: a path that is too short does not rule out a longer one.
-    // TRAIL goes on from each path instead, the first time it is reached, if it repeats no edge.
+    // A restrictor goes on from each path instead, the first time it is reached, if it keeps to it.
     const uint64_t repetitions = cur_repetitions + 1;
-    if (!trail && !visited.insert({ iteration.end_element(), std::min(repetitions, lower) }).second) {
+    if (!restricted && !visited.insert({ iteration.end_element(), std::min(repetitions, lower) }).second) {
         return nullptr;
     }
 
     auto path = cur_list.clone();
     path->concat(iteration);
 
-    if (trail) {
-        if (path->repeats_edge()) {
+    if (restricted) {
+        if (path->breaks(restrictor)) {
             return nullptr;
         }
         if (once) {
@@ -171,6 +173,10 @@ void Repetition::assign_empty()
 void Repetition::print(std::ostream& os, int indent, bool stats)
 {
     os << std::string(indent, ' ') << "Repetition(lower:" << lower << ", upper:" << upper;
-    os << (trail ? ", trail" : "") << (once ? ", once" : "") << ")\n";
+    const char* name = restrictor == GQL::PathMode::TRAIL   ? ", trail"
+                     : restrictor == GQL::PathMode::ACYCLIC ? ", acyclic"
+                     : restrictor == GQL::PathMode::SIMPLE  ? ", simple"
+                                                            : "";
+    os << name << (once ? ", once" : "") << ")\n";
     child_iter->print(os, indent + 2, stats);
 }

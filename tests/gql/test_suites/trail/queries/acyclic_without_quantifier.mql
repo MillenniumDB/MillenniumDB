@@ -1,0 +1,2 @@
+MATCH ACYCLIC (a {name:"c1"})-[e:C]->(b)-[f:C]->(c)
+RETURN count(*) AS c

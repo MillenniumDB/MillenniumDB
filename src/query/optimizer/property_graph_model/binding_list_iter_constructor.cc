@@ -333,15 +333,19 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
     // if there are nested graph patterns, we ignore the inner patterns
     if (is_first_gp) {
         is_first_gp = false;
-        trail = op_graph_pattern.mode.restrictor == PathMode::TRAIL
-             && op_graph_pattern.mode.selector == PathMode::ALL;
+        // other selectors keep the search of WALK
+        const auto& mode = op_graph_pattern.mode;
+        restrictor = PathMode::DEFAULT;
+        if (mode.selector == PathMode::ALL && mode.restrictor != PathMode::WALK) {
+            restrictor = mode.restrictor;
+        }
         op_graph_pattern.op->accept_visitor(*this);
 
         tmp_iter = std::make_unique<PathToBinding>(
             std::move(tmp_path),
             op_graph_pattern.get_var_types(),
             op_graph_pattern.path_var_id,
-            trail
+            restrictor
         );
         is_first_gp = true;
     } else {
@@ -438,7 +442,7 @@ void PathBindingIterConstructor::visit(OpRepetition& op_repetition)
             std::move(tmp_path),
             op_repetition.lower,
             op_repetition.upper,
-            trail,
+            restrictor,
             !union_or_quantifier
         );
         tmp_path = std::make_unique<ExtendRight>(std::move(node_list_iter), std::move(tmp_path));
@@ -448,7 +452,7 @@ void PathBindingIterConstructor::visit(OpRepetition& op_repetition)
             std::move(tmp_path),
             op_repetition.lower,
             op_repetition.upper,
-            trail,
+            restrictor,
             !union_or_quantifier
         );
     }

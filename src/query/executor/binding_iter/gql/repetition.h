@@ -2,6 +2,7 @@
 
 #include "graph_models/object_id.h"
 #include "query/executor/binding_iter/gql/path_binding_iter.h"
+#include "query/parser/op/gql/graph_pattern/path_mode.h"
 #include "query/var_id.h"
 #include <deque>
 #include <memory>
@@ -15,7 +16,7 @@ public:
         std::unique_ptr<PathBindingIter> child_iter,
         uint64_t lower,
         std::optional<uint64_t> upper,
-        bool trail = false,
+        GQL::PathMode::Restrictor restrictor = GQL::PathMode::DEFAULT,
         bool once = false
     );
 
@@ -38,7 +39,7 @@ private:
     bool pending = false;
     // the elements reached, each with its number of iterations capped at the lower bound
     std::set<std::pair<PathElement, uint64_t>> visited;
-    // with TRAIL and not once, the paths reached instead
+    // with a restrictor and not once, the paths reached instead
     std::set<std::pair<PathBinding, uint64_t>> visited_paths;
     std::deque<std::pair<PathBinding, uint64_t>> queue;
     uint64_t cur_repetitions = 0;
@@ -47,9 +48,10 @@ private:
     uint64_t lower;
     uint64_t upper;
 
-    // TRAIL: every path that repeats no edge, not one path per element reached
-    const bool trail;
-    // TRAIL over a body without unions or quantifiers, which reaches each path once:
+    // TRAIL, ACYCLIC or SIMPLE: every path that keeps it, not one path per element reached
+    const GQL::PathMode::Restrictor restrictor;
+    const bool restricted;
+    // a restrictor over a body without unions or quantifiers, which reaches each path once:
     // no set of paths, and the newest path goes on first, so the queue stays short
     const bool once;
 

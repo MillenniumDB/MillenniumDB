@@ -11,6 +11,7 @@
 #include <boost/container/small_vector.hpp>
 
 #include "path_element.h"
+#include "query/parser/op/gql/graph_pattern/path_mode.h"
 #include "query/query_context.h"
 #include "query/var_id.h"
 
@@ -67,6 +68,56 @@ public:
             }
         }
         return false;
+    }
+
+    // Whether the path goes through a node twice, but for a last node that closes the path at its
+    // first one when closing is allowed. A path goes through its own nodes and, if it starts or
+    // ends with an edge (MATCH COLLAPSE), through that edge's outer endpoint. A node that concat
+    // joins occurs once.
+    bool repeats_node(bool closing_allowed) const
+    {
+        if (elements.empty()) {
+            return false;
+        }
+        std::vector<ObjectId> path_nodes;
+        if (elements.front().element.is_edge) {
+            path_nodes.push_back(elements.front().element.start_node());
+        }
+        for (auto& bound : elements) {
+            if (!bound.element.is_edge) {
+                path_nodes.push_back(bound.element.id);
+            }
+        }
+        if (elements.back().element.is_edge) {
+            path_nodes.push_back(elements.back().element.end_node());
+        }
+
+        std::set<ObjectId> seen;
+        for (size_t i = 0; i < path_nodes.size(); i++) {
+            if (seen.insert(path_nodes[i]).second) {
+                continue;
+            }
+            if (!closing_allowed || i + 1 < path_nodes.size() || path_nodes[i] != path_nodes[0]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Whether the path breaks the restrictor: TRAIL repeats no edge, ACYCLIC no node, and SIMPLE no
+    // node but for ending where it starts
+    bool breaks(GQL::PathMode::Restrictor restrictor) const
+    {
+        switch (restrictor) {
+        case GQL::PathMode::TRAIL:
+            return repeats_edge();
+        case GQL::PathMode::ACYCLIC:
+            return repeats_node(false);
+        case GQL::PathMode::SIMPLE:
+            return repeats_node(true);
+        default:
+            return false;
+        }
     }
 
     // The same path without the variables of anonymous elements, which do not tell paths apart
