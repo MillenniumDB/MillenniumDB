@@ -9,6 +9,7 @@
 
 // DENULL(EXPR*) => EXPR
 // DENULL(EXPR?) => EXPR
+// DENULL(EXPR+) => DENULL(EXPR)
 // DENULL(E1 / E2) => DENULL(E1) | DENULL(E2) if E1 and E2 are nullables
 //                 => E1 / E2                 if E1 and E2 are not nullables
 // DENULL(E1 | E2) => DENULL(E1) | DENULL(E2) if E1 or E2 is nullable
@@ -16,6 +17,7 @@
 // E.g:
 // (A*)* => A*
 // (A?)* => A*
+// (A+)* => A*
 // (A* / B*)* => (A | B)*
 // (A* | B*)* => (A | B)*
 
@@ -30,6 +32,7 @@ class RegularPathExpr;
 class PathAlternatives;
 class PathAtom;
 class PathCheck;
+class PathKleenePlus;
 class PathKleeneStar;
 class PathOptional;
 class PathSequence;
@@ -45,6 +48,7 @@ private:
     static std::unique_ptr<RegularPathExpr> denull(std::unique_ptr<PathAlternatives>);
     static std::unique_ptr<RegularPathExpr> denull(std::unique_ptr<PathAtom>);
     static std::unique_ptr<RegularPathExpr> denull(std::unique_ptr<PathCheck>);
+    static std::unique_ptr<RegularPathExpr> denull(std::unique_ptr<PathKleenePlus>);
     static std::unique_ptr<RegularPathExpr> denull(std::unique_ptr<PathKleeneStar>);
     static std::unique_ptr<RegularPathExpr> denull(std::unique_ptr<PathOptional>);
     static std::unique_ptr<RegularPathExpr> denull(std::unique_ptr<PathSequence>);

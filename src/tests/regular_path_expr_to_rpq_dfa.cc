@@ -289,6 +289,26 @@ bool denull_kleene_star_optional() {
 }
 
 
+// Validate the denull case (E+)* => E* for E = (A*/B)?|C, whose optional denull strips
+bool denull_kleene_star_kleene_plus() {
+    auto body = []() -> std::unique_ptr<RegularPathExpr> {
+        std::vector<std::unique_ptr<RegularPathExpr>> sequence, alternatives;
+        sequence.push_back(std::make_unique<PathKleeneStar>(std::make_unique<PathAtom>("a", false)));
+        sequence.push_back(std::make_unique<PathAtom>("b", false));
+        auto optional = std::make_unique<PathOptional>(std::make_unique<PathSequence>(std::move(sequence)));
+        alternatives.push_back(std::move(optional));
+        alternatives.push_back(std::make_unique<PathAtom>("c", false));
+        return std::make_unique<PathAlternatives>(std::move(alternatives));
+    };
+    auto with_plus    = std::make_unique<PathKleeneStar>(std::make_unique<PathKleenePlus>(body()));
+    auto without_plus = std::make_unique<PathKleeneStar>(body());
+
+    auto dfa          = with_plus->get_rpq_automaton(&get_unique_object_id);
+    auto expected_dfa = without_plus->get_rpq_automaton(&get_unique_object_id);
+    return check(dfa, expected_dfa);
+}
+
+
 // Validate the denull case (A*/B*)* => (A|B)*
 bool denull_kleene_star_sequence_of_kleene_stars() {
     std::vector<std::unique_ptr<RegularPathExpr>> sequence;
@@ -690,6 +710,7 @@ int main() {
         &denull_double_kleene_star,                         // (a*)*
         &denull_optional_kleene_star,                       // (a*)?
         &denull_kleene_star_optional,                       // (a?)*
+        &denull_kleene_star_kleene_plus,                    // (((a*/b)?|c)+)*
         &denull_kleene_star_sequence_of_kleene_stars,       // (a*/b*)*
         &denull_kleene_star_alternatives_of_kleene_stars,   // (a*|b*)*
         &denull_optional_alternatives_kleene_star_optional, // (a*|b?)?

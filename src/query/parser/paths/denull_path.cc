@@ -78,6 +78,10 @@ std::unique_ptr<RegularPathExpr> PathDenull::denull(std::unique_ptr<PathKleeneSt
     return std::move(kleene_star->path);
 }
 
+std::unique_ptr<RegularPathExpr> PathDenull::denull(std::unique_ptr<PathKleenePlus> kleene_plus)
+{
+    return denull(std::move(kleene_plus->path));
+}
 
 std::unique_ptr<RegularPathExpr> PathDenull::denull(std::unique_ptr<PathAlternatives> op_path_alternatives) {
     if (!op_path_alternatives->nullable()) {
