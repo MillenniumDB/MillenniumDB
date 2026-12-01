@@ -699,6 +699,39 @@ bool sequence_plus() {
 }
 
 
+// A path that comes back to the start of a+/b before its b does not end there.
+// (a+/b)?
+bool optional_sequence_kleene_plus() {
+    std::vector<std::unique_ptr<RegularPathExpr>> list;
+    list.push_back(std::make_unique<PathKleenePlus>(std::make_unique<PathAtom>("a", false)));
+    list.push_back(std::make_unique<PathAtom>("b", false));
+    auto optional = std::make_unique<PathOptional>(std::make_unique<PathSequence>(std::move(list)));
+
+    auto dfa          = optional->get_rpq_automaton(&get_unique_object_id);
+    auto expected_dfa = create_rpq_dfa(
+        { { 0, 1, "a" }, { 1, 1, "a" }, { 1, 2, "b" } },
+        { 0, 2 }
+    );
+    return check(dfa, expected_dfa);
+}
+
+
+// (a+/b)*
+bool kleene_star_sequence_kleene_plus() {
+    std::vector<std::unique_ptr<RegularPathExpr>> list;
+    list.push_back(std::make_unique<PathKleenePlus>(std::make_unique<PathAtom>("a", false)));
+    list.push_back(std::make_unique<PathAtom>("b", false));
+    auto star = std::make_unique<PathKleeneStar>(std::make_unique<PathSequence>(std::move(list)));
+
+    auto dfa          = star->get_rpq_automaton(&get_unique_object_id);
+    auto expected_dfa = create_rpq_dfa(
+        { { 0, 1, "a" }, { 1, 1, "a" }, { 1, 0, "b" } },
+        { 0 }
+    );
+    return check(dfa, expected_dfa);
+}
+
+
 int main() {
     using TestFunction = bool(void);
 
@@ -726,6 +759,8 @@ int main() {
         &mix1,                                              // (a|b)/(c|d)
         &mix2,                                              // (a/b)|(c/d)
         &mix3,                                              // (a/b)+|(c/d)*
+        &optional_sequence_kleene_plus,                     // (a+/b)?
+        &kleene_star_sequence_kleene_plus,                  // (a+/b)*
     };
 
     int count = 1;

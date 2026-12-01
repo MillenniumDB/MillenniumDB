@@ -154,6 +154,10 @@ public:
     // Add a transition (from, to, "", false)
     void add_epsilon_transition(uint32_t from, uint32_t to);
 
+    // Make the automaton also match the empty path, with a new start state that is final. Making
+    // the old start final would also end the paths that come back to it, as in (a+/b)?
+    void add_empty_path();
+
     // Apply transformations to get final automaton
     RPQ_DFA transform_automaton(ObjectId(*str_to_oid)(const std::string&));
 };

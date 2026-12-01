@@ -60,7 +60,7 @@ public:
         end(end),
         automaton(_automaton),
         provider(std::move(provider)),
-        start_transitions(automaton.from_to_connections[0]),
+        start_transitions(automaton.from_to_connections[automaton.start_state]),
         child_iter(std::move(child_iter))
     { }
 

@@ -327,6 +327,17 @@ void RPQ_NFA::add_epsilon_transition(uint32_t from, uint32_t to) {
 }
 
 
+void RPQ_NFA::add_empty_path() {
+    // The new start is state 0, and rename_and_merge moves the other states up by one
+    RPQ_NFA automaton;
+    automaton.rename_and_merge(*this);
+    automaton.add_epsilon_transition(automaton.start, start);
+    automaton.end_states = std::move(end_states);
+    automaton.end_states.insert(automaton.start);
+    *this = std::move(automaton);
+}
+
+
 RPQ_DFA RPQ_NFA::transform_automaton(ObjectId(*f)(const std::string&)) {
     delete_epsilon_transitions();
 
