@@ -1,0 +1,2 @@
+MATCH COLLAPSE SIMPLE -[x:C]->()-[y:C]->
+RETURN count(*) AS c

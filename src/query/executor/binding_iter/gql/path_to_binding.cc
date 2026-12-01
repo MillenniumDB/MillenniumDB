@@ -8,12 +8,12 @@ PathToBinding::PathToBinding(
     std::unique_ptr<PathBindingIter> iter,
     std::map<VarId, GQL::VarType> types,
     std::optional<VarId> path_var,
-    bool trail
+    GQL::PathMode::Restrictor restrictor
 ) :
     child_iter(std::move(iter)),
     path_var(path_var),
     types(types),
-    trail(trail)
+    restrictor(restrictor)
 { }
 
 void PathToBinding::_begin(Binding& parent_binding)
@@ -42,7 +42,7 @@ bool PathToBinding::_next()
     restore_overwritten_values();
 
     auto list = child_iter->next();
-    while (trail && list != nullptr && list->repeats_edge()) {
+    while (list != nullptr && list->breaks(restrictor)) {
         list = child_iter->next();
     }
     if (list == nullptr) {

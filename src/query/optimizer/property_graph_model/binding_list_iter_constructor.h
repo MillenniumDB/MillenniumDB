@@ -8,6 +8,7 @@
 #include "query/optimizer/plan/plan.h"
 #include "query/parser/expr/gql/expr.h"
 #include "query/parser/expr/gql/expr_property.h"
+#include "query/parser/op/gql/graph_pattern/path_mode.h"
 #include "query/parser/op/gql/op_visitor.h"
 
 namespace GQL {
@@ -56,9 +57,9 @@ private:
     bool is_first_iter = true;
     bool is_first_gp = true;
 
-    // TRAIL, alone or as ALL TRAIL, for the path pattern being built
-    bool trail = false;
-    // whether the body being built has a union or a quantifier: if not, TRAIL reaches each path once
+    // TRAIL, ACYCLIC or SIMPLE, alone or after ALL, for the path pattern being built; else DEFAULT
+    PathMode::Restrictor restrictor = PathMode::DEFAULT;
+    // whether the body has a union or a quantifier: if not, a restrictor reaches each path once
     bool union_or_quantifier = false;
 
     std::vector<VarId> return_op_vars;
