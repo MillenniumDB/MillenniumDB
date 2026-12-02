@@ -21,9 +21,12 @@ public:
 
     ObjectId eval(const Binding& binding) override
     {
-        auto lhs_oid = lhs->eval(binding);
-        auto rhs_oid = rhs->eval(binding);
+        return equals(lhs->eval(binding), rhs->eval(binding));
+    }
 
+    // TRUE or FALSE, or NULL for a NULL or for two values of types that are not compared
+    static ObjectId equals(ObjectId lhs_oid, ObjectId rhs_oid)
+    {
         auto lhs_subtype = GQL_OID::get_generic_sub_type(lhs_oid);
         auto rhs_subtype = GQL_OID::get_generic_sub_type(rhs_oid);
 
@@ -132,6 +135,15 @@ public:
             std::vector<ObjectId> rhs_list = Conversions::unpack_list(rhs_oid);
 
             return GQL::Conversions::pack_bool(lhs_list == rhs_list);
+        }
+
+        // Two different nodes, edges or paths are not equal. A path's id comes from its elements
+        if (lhs_generic_type == rhs_generic_type
+            && (lhs_generic_type == GQL_OID::GenericType::NODE
+                || lhs_generic_type == GQL_OID::GenericType::EDGE
+                || lhs_generic_type == GQL_OID::GenericType::PATH))
+        {
+            return GQL::Conversions::pack_bool(false);
         }
 
         return ObjectId::get_null();

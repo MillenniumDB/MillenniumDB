@@ -1,0 +1,2 @@
+MATCH p = ()-[e {name:"02"}]->(), q = ()-[f {name:"10"}]->()
+RETURN p = q AS eq, NOT (p = q) AS ne, p = p AS self

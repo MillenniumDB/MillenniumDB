@@ -1,0 +1,2 @@
+MATCH ()-[e {name:"02"}]->(), ()-[f {name:"10"}]->()
+RETURN e = f AS eq, NOT (e = f) AS ne, e = e AS self
