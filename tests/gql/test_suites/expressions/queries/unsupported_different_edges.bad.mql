@@ -1,0 +1,2 @@
+MATCH DIFFERENT EDGES (x: TestNode)-[e]->(y)
+RETURN x

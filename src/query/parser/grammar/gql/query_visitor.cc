@@ -90,6 +90,9 @@ std::any QueryVisitor::visitPrimitiveQueryStatement(GQLParser::PrimitiveQuerySta
     } else if (filterStatement) {
         filterStatement->accept(this);
         current_op = std::make_unique<OpFilter>(std::move(filter_items));
+    } else {
+        // FOR and CALL, which their visitors reject
+        visitChildren(ctx);
     }
     return 0;
 }
@@ -129,6 +132,8 @@ std::any QueryVisitor::visitLetVariableDefinition(GQLParser::LetVariableDefiniti
         visit(ctx->expression());
         VarId var_id = get_query_ctx().get_or_create_var(ctx->valueVariable()->getText());
         let_item = { var_id, std::move(current_expr) };
+    } else {
+        throw NotSupportedException("LET VALUE");
     }
 
     return 0;
@@ -140,6 +145,9 @@ std::any QueryVisitor::visitGraphPattern(GQLParser::GraphPatternContext* ctx)
     const bool outer_collapse_mode = collapse_mode;
     auto match_mode = ctx->matchMode();
     collapse_mode = match_mode != nullptr && match_mode->COLLAPSE() != nullptr;
+    if (match_mode != nullptr && match_mode->differentEdgesMatchMode() != nullptr) {
+        throw NotSupportedException("DIFFERENT EDGES");
+    }
 
     visitChildren(ctx);
 
@@ -185,6 +193,9 @@ std::any QueryVisitor::visitPathPatternUnion(GQLParser::PathPatternUnionContext*
 std::any QueryVisitor::visitPrimitiveResultStatement(GQLParser::PrimitiveResultStatementContext* ctx)
 {
     LOG_VISITOR
+    if (ctx->FINISH()) {
+        throw NotSupportedException("FINISH");
+    }
     visit(ctx->returnStatement());
 
     auto orderByAndPageStatement = ctx->orderByAndPageStatement();
@@ -427,7 +438,8 @@ std::any QueryVisitor::visitAnyPathSearch(GQLParser::AnyPathSearchContext* ctx)
 
     auto numberOfPaths = ctx->numberOfPaths();
     if (numberOfPaths) {
-        path_mode.path_count = std::stoull(numberOfPaths->getText());
+        std::string count_str = numberOfPaths->getText();
+        path_mode.path_count = get_unsigned_integer(count_str);
     }
 
     auto pathMode = ctx->pathMode();
@@ -471,7 +483,8 @@ std::any QueryVisitor::visitShortestPathSearch(GQLParser::ShortestPathSearchCont
             visit(countedShortestPathSearch_pathMode);
         }
 
-        path_mode.path_count = std::stoull(countedShortestPathSearch->numberOfPaths()->getText());
+        std::string count_str = countedShortestPathSearch->numberOfPaths()->getText();
+        path_mode.path_count = get_unsigned_integer(count_str);
 
     } else if (countedShortestGroupSearch) {
         path_mode.selector = PathMode::SHORTEST_GROUP_COUNT;
@@ -482,7 +495,8 @@ std::any QueryVisitor::visitShortestPathSearch(GQLParser::ShortestPathSearchCont
             visit(countedShortestGroupSearch_pathMode);
         }
 
-        path_mode.path_count = std::stoull(countedShortestGroupSearch->numberOfGroups()->getText());
+        std::string count_str = countedShortestGroupSearch->numberOfGroups()->getText();
+        path_mode.path_count = get_unsigned_integer(count_str);
     }
 
     return 0;
@@ -1183,7 +1197,7 @@ std::any QueryVisitor::visitGqlOneArgScalarFunction(GQLParser::GqlOneArgScalarFu
     if (auto unsignedLiteral = ctx->functionParameter()->unsignedLiteral()) {
         visit(unsignedLiteral);
     } else if (auto variable = ctx->functionParameter()->variable()) {
-        visit(variable);
+        current_expr = std::make_unique<ExprVar>(get_query_ctx().get_or_create_var(variable->getText()));
     } else if (auto propertyReference = ctx->functionParameter()->propertyReference()) {
         visit(propertyReference);
     } else if (auto functionCall = ctx->functionParameter()->functionCall()) {
@@ -1230,12 +1244,14 @@ std::any QueryVisitor::visitGqlOneArgScalarFunction(GQLParser::GqlOneArgScalarFu
         current_expr = std::make_unique<ExprSqrt>(std::move(expr));
     } else if (ctx->oneArgNumericFunctionName()->FLOOR()) {
         current_expr = std::make_unique<ExprFloor>(std::move(expr));
-    } else if (ctx->oneArgNumericFunctionName()->CEIL()) {
+    } else if (ctx->oneArgNumericFunctionName()->CEIL() || ctx->oneArgNumericFunctionName()->CEILING()) {
         current_expr = std::make_unique<ExprCeil>(std::move(expr));
     } else if (ctx->oneArgNumericFunctionName()->CHAR_LENGTH()
                || ctx->oneArgNumericFunctionName()->CHARACTER_LENGTH())
     {
         current_expr = std::make_unique<ExprLength>(std::move(expr));
+    } else {
+        throw NotSupportedException(ctx->oneArgNumericFunctionName()->getText());
     }
     return 0;
 }
@@ -1248,7 +1264,7 @@ std::any QueryVisitor::visitGqlTwoArgScalarFunction(GQLParser::GqlTwoArgScalarFu
         if (auto unsignedLiteral = oc->unsignedLiteral()) {
             visit(unsignedLiteral);
         } else if (auto variable = oc->variable()) {
-            visit(variable);
+            current_expr = std::make_unique<ExprVar>(get_query_ctx().get_or_create_var(variable->getText()));
         } else if (auto propertyReference = oc->propertyReference()) {
             visit(propertyReference);
         } else if (auto functionCall = oc->functionCall()) {
@@ -1461,6 +1477,8 @@ std::any QueryVisitor::visitGqlSimpleCaseFunction(GQLParser::GqlSimpleCaseFuncti
                 }
                 visit(whenOperand_comparisonPredicateCond->expression());
                 when_operands.push_back(std::move(current_expr));
+            } else {
+                throw NotSupportedException("Predicate in simple CASE");
             }
         }
         std::pair operand = { comp_operand, std::move(when_operands) };
@@ -1922,6 +1940,8 @@ std::any QueryVisitor::visitDateFunction(GQLParser::DateFunctionContext* ctx)
             date_str = date_str.substr(1, date_str.size() - 2);
             auto date = DateTime::from_date(date_str);
             current_expr = std::make_unique<ExprTerm>(Conversions::pack_date(date));
+        } else {
+            throw NotSupportedException("Record");
         }
     } else {
         // CURRENT_DATE
@@ -2141,6 +2161,10 @@ std::any QueryVisitor::visitFilterStatement(GQLParser::FilterStatementContext* c
 
 uint64_t QueryVisitor::get_unsigned_integer(std::string& integer_str)
 {
+    if (!integer_str.empty() && integer_str[0] == '$') {
+        // LIMIT $n, OFFSET $n and ANY $n: std::stoull would throw std::invalid_argument
+        throw NotSupportedException("Parameter");
+    }
     integer_str.erase(std::remove(integer_str.begin(), integer_str.end(), '_'), integer_str.end());
 
     if (integer_str.size() > 2) {
@@ -2278,4 +2302,90 @@ std::any QueryVisitor::visitPathValueConstructor(GQLParser::PathValueConstructor
 std::any QueryVisitor::visitGqlParameterExpression(GQLParser::GqlParameterExpressionContext*)
 {
     throw NotSupportedException("Parameter");
+}
+
+std::any QueryVisitor::visitGqlExistsExpression(GQLParser::GqlExistsExpressionContext*)
+{
+    throw NotSupportedException("EXISTS");
+}
+
+std::any QueryVisitor::visitGqlNormalizedExpression(GQLParser::GqlNormalizedExpressionContext*)
+{
+    throw NotSupportedException("IS NORMALIZED");
+}
+
+std::any QueryVisitor::visitGqlDirectedExpression(GQLParser::GqlDirectedExpressionContext*)
+{
+    throw NotSupportedException("IS DIRECTED");
+}
+
+std::any QueryVisitor::visitGqlSourceDestinationExpression(GQLParser::GqlSourceDestinationExpressionContext*)
+{
+    throw NotSupportedException("IS SOURCE/DESTINATION OF");
+}
+
+std::any QueryVisitor::visitGqlAllDifferentExpression(GQLParser::GqlAllDifferentExpressionContext*)
+{
+    throw NotSupportedException("ALL_DIFFERENT");
+}
+
+std::any QueryVisitor::visitGqlSameExpression(GQLParser::GqlSameExpressionContext*)
+{
+    throw NotSupportedException("SAME");
+}
+
+std::any QueryVisitor::visitGqlPropertyExistExpression(GQLParser::GqlPropertyExistExpressionContext*)
+{
+    throw NotSupportedException("PROPERTY_EXISTS");
+}
+
+std::any QueryVisitor::visitElementIdFunction(GQLParser::ElementIdFunctionContext*)
+{
+    throw NotSupportedException("ELEMENT_ID");
+}
+
+std::any QueryVisitor::visitGqlListTrimFunction(GQLParser::GqlListTrimFunctionContext*)
+{
+    throw NotSupportedException("TRIM of a list");
+}
+
+std::any QueryVisitor::visitGqlElementsOfPathFunction(GQLParser::GqlElementsOfPathFunctionContext*)
+{
+    throw NotSupportedException("ELEMENTS");
+}
+
+std::any QueryVisitor::visitGqlDatetimeSubtractionFunction(GQLParser::GqlDatetimeSubtractionFunctionContext*)
+{
+    throw NotSupportedException("DURATION_BETWEEN");
+}
+
+std::any QueryVisitor::visitGqlDurationFunction(GQLParser::GqlDurationFunctionContext*)
+{
+    throw NotSupportedException("DURATION");
+}
+
+std::any QueryVisitor::visitSelectStatement(GQLParser::SelectStatementContext*)
+{
+    throw NotSupportedException("SELECT");
+}
+
+std::any
+    QueryVisitor::visitSimplifiedPathPatternExpression(GQLParser::SimplifiedPathPatternExpressionContext*)
+{
+    throw NotSupportedException("Simplified path pattern");
+}
+
+std::any QueryVisitor::visitPathMultisetAlternation(GQLParser::PathMultisetAlternationContext*)
+{
+    throw NotSupportedException("Multiset alternation");
+}
+
+std::any QueryVisitor::visitKeepClause(GQLParser::KeepClauseContext*)
+{
+    throw NotSupportedException("KEEP");
+}
+
+std::any QueryVisitor::visitGqlLetExpression(GQLParser::GqlLetExpressionContext*)
+{
+    throw NotSupportedException("LET expression");
 }

@@ -1,0 +1,2 @@
+MATCH (x: TestNode)-[e]->(y) KEEP TRAIL
+RETURN x

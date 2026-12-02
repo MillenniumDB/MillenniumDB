@@ -1,0 +1,2 @@
+MATCH p = (x)-[e]->(y)
+RETURN ELEMENTS(p) AS a

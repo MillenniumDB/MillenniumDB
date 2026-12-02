@@ -127,6 +127,26 @@ public:
     std::any visitRecordValueConstructor(GQLParser::RecordValueConstructorContext* ctx) override;
     std::any visitPathValueConstructor(GQLParser::PathValueConstructorContext* ctx) override;
     std::any visitGqlParameterExpression(GQLParser::GqlParameterExpressionContext* ctx) override;
+    std::any visitGqlExistsExpression(GQLParser::GqlExistsExpressionContext* ctx) override;
+    std::any visitGqlNormalizedExpression(GQLParser::GqlNormalizedExpressionContext* ctx) override;
+    std::any visitGqlDirectedExpression(GQLParser::GqlDirectedExpressionContext* ctx) override;
+    std::any visitGqlSourceDestinationExpression(GQLParser::GqlSourceDestinationExpressionContext* ctx
+    ) override;
+    std::any visitGqlAllDifferentExpression(GQLParser::GqlAllDifferentExpressionContext* ctx) override;
+    std::any visitGqlSameExpression(GQLParser::GqlSameExpressionContext* ctx) override;
+    std::any visitGqlPropertyExistExpression(GQLParser::GqlPropertyExistExpressionContext* ctx) override;
+    std::any visitElementIdFunction(GQLParser::ElementIdFunctionContext* ctx) override;
+    std::any visitGqlListTrimFunction(GQLParser::GqlListTrimFunctionContext* ctx) override;
+    std::any visitGqlElementsOfPathFunction(GQLParser::GqlElementsOfPathFunctionContext* ctx) override;
+    std::any visitGqlDatetimeSubtractionFunction(GQLParser::GqlDatetimeSubtractionFunctionContext* ctx
+    ) override;
+    std::any visitGqlDurationFunction(GQLParser::GqlDurationFunctionContext* ctx) override;
+    std::any visitSelectStatement(GQLParser::SelectStatementContext* ctx) override;
+    std::any visitSimplifiedPathPatternExpression(GQLParser::SimplifiedPathPatternExpressionContext* ctx
+    ) override;
+    std::any visitPathMultisetAlternation(GQLParser::PathMultisetAlternationContext* ctx) override;
+    std::any visitKeepClause(GQLParser::KeepClauseContext* ctx) override;
+    std::any visitGqlLetExpression(GQLParser::GqlLetExpressionContext* ctx) override;
 
     std::any visitPrimitiveResultStatement(GQLParser::PrimitiveResultStatementContext* ctx) override;
     std::any visitReturnStatementBody(GQLParser::ReturnStatementBodyContext* ctx) override;

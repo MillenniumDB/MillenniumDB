@@ -1,0 +1,2 @@
+MATCH SHORTEST $k (x: TestNode)-[e]->+(y)
+RETURN x

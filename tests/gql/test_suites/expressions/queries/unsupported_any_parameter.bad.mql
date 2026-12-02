@@ -1,0 +1,2 @@
+MATCH ANY $k (x: TestNode)-[e]->+(y)
+RETURN x

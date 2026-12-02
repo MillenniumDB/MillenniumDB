@@ -1,0 +1,2 @@
+LET VALUE n = 1
+RETURN 1 AS a
