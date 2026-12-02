@@ -1,0 +1,2 @@
+MATCH (x: TestNode {number: 24}), (y: TestNode {number: 42})
+RETURN x = y AS eq, NOT (x = y) AS ne, x = x AS self, x = 1 AS other

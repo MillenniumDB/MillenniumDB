@@ -3,6 +3,7 @@
 #include <memory>
 
 #include "query/executor/binding_iter/binding_expr/binding_expr.h"
+#include "query/executor/binding_iter/binding_expr/gql/binding_expr_equals.h"
 
 namespace GQL {
 
@@ -18,20 +19,12 @@ public:
 
     ObjectId eval(const Binding& binding) override
     {
-        auto lhs_oid = lhs->eval(binding);
-        auto rhs_oid = rhs->eval(binding);
-
-        // a comparison with null is null, as for =
-        if (lhs_oid.is_null() || rhs_oid.is_null()) {
-            return ObjectId::get_null();
+        // The opposite of =, and NULL where = is NULL: 1 <> 1.0 is false, though the ids differ
+        auto equals = BindingExprEquals::equals(lhs->eval(binding), rhs->eval(binding));
+        if (equals.is_null()) {
+            return equals;
         }
-
-        // Check if the ids are equal
-        if (lhs_oid != rhs_oid) {
-            return ObjectId(ObjectId::BOOL_TRUE);
-        } else {
-            return ObjectId(ObjectId::BOOL_FALSE);
-        }
+        return GQL::Conversions::pack_bool(!GQL::Conversions::unpack_bool(equals));
     }
 
     void accept_visitor(BindingExprVisitor& visitor) override

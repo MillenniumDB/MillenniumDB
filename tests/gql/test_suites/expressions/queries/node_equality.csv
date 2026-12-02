@@ -1,0 +1,2 @@
+eq,ne,self,other
+false,true,true,NULL
