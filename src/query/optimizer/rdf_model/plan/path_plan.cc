@@ -101,7 +101,7 @@ double PathPlan::_estimate_output_size() const
             // TODO: mandatory check? cost doesn't matter
             return 1.0;
         } else {
-            for (auto& transition : automaton.from_to_connections[0]) {
+            for (auto& transition : automaton.from_to_connections[automaton.start_state]) {
                 auto predicate_id = transition.type_id.id;
 
                 // SPO
@@ -117,7 +117,7 @@ double PathPlan::_estimate_output_size() const
             }
         }
     } else if (object.is_OID()) {
-        for (auto& transition : automaton_inverted.from_to_connections[0]) {
+        for (auto& transition : automaton_inverted.from_to_connections[automaton_inverted.start_state]) {
             auto predicate_id = transition.type_id.id;
 
             // POS
@@ -374,19 +374,19 @@ std::unique_ptr<BindingIter> PathPlan::get_unfixed(const RPQ_DFA& automaton, Var
 
 bool PathPlan::subject_is_better_start_direction() const
 {
-    if (automaton.total_states == 1 || automaton.is_final_state[0]) {
+    if (automaton.total_states == 1 || automaton.is_final_state[automaton.start_state]) {
         return true;
     }
 
     double cost_normal_dir = 0;
     double cost_inverse_dir = 0;
 
-    for (auto& transition : automaton.from_to_connections[0]) {
+    for (auto& transition : automaton.from_to_connections[automaton.start_state]) {
         auto predicate_id = transition.type_id.id;
         cost_normal_dir += rdf_model.catalog.get_predicate_count(predicate_id);
     }
 
-    for (auto& transition : automaton_inverted.from_to_connections[0]) {
+    for (auto& transition : automaton_inverted.from_to_connections[automaton_inverted.start_state]) {
         auto predicate_id = transition.type_id.id;
         cost_inverse_dir += rdf_model.catalog.get_predicate_count(predicate_id);
     }

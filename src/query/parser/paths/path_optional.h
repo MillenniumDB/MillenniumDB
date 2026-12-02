@@ -40,8 +40,7 @@ public:
 
     RPQ_NFA get_rpq_base_automaton() const override {
         auto automaton = path->get_rpq_base_automaton();
-        // Make start state a end state
-        automaton.end_states.insert(automaton.get_start());
+        automaton.add_empty_path();
         return automaton;
     }
 

@@ -43,14 +43,16 @@ public:
 
     RPQ_NFA get_rpq_base_automaton() const override {
         auto path_automaton = path->get_rpq_base_automaton();
+        path_automaton.add_empty_path();
 
-        // Connects all end states to start state
+        // Connects the other end states to the new start state, which is then the only end state
+        auto start = path_automaton.get_start();
         for (const auto& end_state : path_automaton.end_states) {
-            path_automaton.add_epsilon_transition(end_state, path_automaton.get_start());
+            if (end_state != start) {
+                path_automaton.add_epsilon_transition(end_state, start);
+            }
         }
-
-        // Makes start state final
-        path_automaton.end_states.insert(path_automaton.get_start());
+        path_automaton.end_states = { start };
         return path_automaton;
     }
 

@@ -1,0 +1,7 @@
+PREFIX path: <http://www.path.com/>
+
+SELECT ?x ?y
+WHERE {
+    ?x (^path:knows/path:owns)* ?y
+    FILTER(?x != ?y)
+}
