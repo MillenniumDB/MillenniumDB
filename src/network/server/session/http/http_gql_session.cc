@@ -130,6 +130,11 @@ void HttpGQLSession<stream_t>::execute_readonly_query(
         std::string msg = e.what();
         logger.error() << "Worker " << worker << ": " << msg;
         return send_internal_error(os, msg);
+    } catch (const QueryExecutionException& e) {
+        // a constant expression is evaluated while the plan is built
+        std::string msg = e.what();
+        logger.error() << "Worker " << worker << ": " << msg;
+        return send_bad_request(os, msg);
     }
 
     if (physical_plan == nullptr) {

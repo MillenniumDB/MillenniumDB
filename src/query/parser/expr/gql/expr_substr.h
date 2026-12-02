@@ -27,12 +27,16 @@ public:
 
     bool has_aggregation() const override
     {
-        return expr->has_aggregation();
+        return expr->has_aggregation() || str_len->has_aggregation();
     }
 
     std::set<VarId> get_all_vars() const override
     {
-        return expr->get_all_vars();
+        std::set<VarId> res = expr->get_all_vars();
+        for (auto& var : str_len->get_all_vars()) {
+            res.insert(var);
+        }
+        return res;
     }
 };
 } // namespace GQL

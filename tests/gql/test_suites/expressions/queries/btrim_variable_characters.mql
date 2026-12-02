@@ -1,0 +1,2 @@
+LET c = "x"
+RETURN BTRIM("xax", c) AS a

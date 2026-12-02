@@ -1,0 +1,3 @@
+MATCH (x: StringNode)
+WHERE BTRIM(x.word) = "example"
+RETURN x.word
