@@ -1,0 +1,2 @@
+MATCH (x: TestNode), (y: TestNode)
+RETURN ALL_DIFFERENT(x, y) AS a

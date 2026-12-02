@@ -1,0 +1,2 @@
+LET n = 9
+RETURN SQRT(n) AS a, MOD(n, 4) AS b

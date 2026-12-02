@@ -1,0 +1,2 @@
+MATCH p = (x)-[e]->(y)
+RETURN PATH_LENGTH(p) AS a

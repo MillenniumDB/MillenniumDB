@@ -1,0 +1,2 @@
+MATCH (x: TestNode)
+RETURN ELEMENT_ID(x) AS a

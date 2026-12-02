@@ -1,0 +1,2 @@
+MATCH (x: TestNode) (-[:A]->|+|-[:B]->) (y)
+RETURN x

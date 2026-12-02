@@ -1,0 +1,2 @@
+MATCH SHORTEST $k GROUPS (x: TestNode)-[e]->+(y)
+RETURN x

@@ -1,0 +1,2 @@
+MATCH (x: TestNode), (y: TestNode)
+RETURN SAME(x, y) AS a

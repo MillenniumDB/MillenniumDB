@@ -1,0 +1,1 @@
+RETURN CEILING(1.5) AS a
