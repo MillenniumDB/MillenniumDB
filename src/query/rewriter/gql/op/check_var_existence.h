@@ -14,6 +14,10 @@ public:
     std::set<VarId> op_return_vars;
     std::set<VarId> group_vars;
 
+    // The variables of the quantified patterns visited so far. Outside its quantifier such a
+    // variable is a list of elements, so its properties cannot be read
+    std::set<VarId> quantified_vars;
+
     void check_expr_variables(const std::set<VarId>& expr_variables);
 
     void visit(OpGraphPattern& op) override;

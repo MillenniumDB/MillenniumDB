@@ -1,0 +1,2 @@
+MATCH (a {name:"N0"}) ((u)-[e]->(v)){1,2} (b)
+RETURN e.name
