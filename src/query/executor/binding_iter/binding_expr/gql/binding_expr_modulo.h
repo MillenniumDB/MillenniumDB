@@ -23,14 +23,13 @@ public:
 
         auto optype = Conversions::calculate_optype(lhs_oid, rhs_oid);
 
-        if (rhs == 0) {
-            return ObjectId::get_null();
-        }
-
         switch (optype) {
         case Conversions::OpType::INTEGER: {
             auto rhs = Conversions::to_integer(rhs_oid);
             auto lhs = Conversions::to_integer(lhs_oid);
+            if (rhs == 0) {
+                return ObjectId::get_null();
+            }
             return Conversions::pack_int(lhs % rhs);
         }
         case Conversions::OpType::DECIMAL:

@@ -31,7 +31,10 @@ public:
             );
         }
 
-        return std::make_unique<ExprSearchedCase>(std::move(cloned_when_clauses), else_clause->clone());
+        return std::make_unique<ExprSearchedCase>(
+            std::move(cloned_when_clauses),
+            else_clause ? else_clause->clone() : nullptr
+        );
     }
 
     void accept_visitor(ExprVisitor& visitor) override

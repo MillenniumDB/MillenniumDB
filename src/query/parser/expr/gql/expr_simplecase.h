@@ -47,7 +47,7 @@ public:
         return std::make_unique<ExprSimpleCase>(
             case_operand->clone(),
             std::move(cloned_when_clauses),
-            else_expr->clone()
+            else_expr ? else_expr->clone() : nullptr
         );
     }
 

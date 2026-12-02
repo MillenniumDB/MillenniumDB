@@ -1,0 +1,2 @@
+LET k = 2
+RETURN LEFT("abc", k) AS a, RIGHT("abc", k) AS b
