@@ -1,0 +1,2 @@
+MATCH TRAIL (a {name:"N0"}) ( ((u)-[e]->(v)){2} | (u)-[e WHERE e.name = "F0"]->(v) ) (b)
+RETURN b.name

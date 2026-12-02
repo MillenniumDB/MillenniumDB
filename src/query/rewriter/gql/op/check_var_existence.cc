@@ -23,6 +23,12 @@ void CheckVarExistence::check_expr_variables(const std::set<VarId>& expr_variabl
                     + "\" which does not appear in the pattern expression."
                 );
             }
+            if (quantified_vars.count(new_expr_var)) {
+                throw QuerySemanticException(
+                    "The variable \"" + var_name
+                    + "\" is a list of elements outside its quantifier, where one element is needed."
+                );
+            }
         }
 
         else if (!variables.count(expr_variable))
@@ -159,19 +165,32 @@ void CheckVarExistence::visit(GQL::OpGraphPatternList& op_graph_pattern_list)
 void CheckVarExistence::visit(GQL::OpPathUnion& op_path_union)
 {
     std::set<VarId> subvariables;
+
+    // What one branch quantifies is a list after the union, but not inside the other branches
+    const auto quantified_before = quantified_vars;
+    auto quantified_after = quantified_vars;
+
     for (auto& graph_pattern : op_path_union.op_list) {
+        quantified_vars = quantified_before;
         graph_pattern->accept_visitor(*this);
 
         subvariables.merge(variables);
         variables.clear();
+        quantified_after.insert(quantified_vars.begin(), quantified_vars.end());
     }
 
     variables = std::move(subvariables);
+    quantified_vars = std::move(quantified_after);
 }
 
 void CheckVarExistence::visit(GQL::OpRepetition& op_repetition)
 {
     op_repetition.op->accept_visitor(*this);
+
+    // Inside the quantifier its variables are single elements. Outside it they are lists
+    for (auto& [var, type] : op_repetition.get_var_types()) {
+        quantified_vars.insert(var);
+    }
 }
 
 void CheckVarExistence::visit(GQL::OpWhere& op_filter)
