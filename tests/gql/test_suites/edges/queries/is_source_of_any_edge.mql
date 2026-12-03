@@ -1,0 +1,2 @@
+MATCH (x {name:"0"})-[e]-(y)
+RETURN e.name, y.name, x IS SOURCE OF e AS s, x IS DESTINATION OF e AS d

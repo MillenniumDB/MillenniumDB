@@ -76,6 +76,16 @@ private:
     std::map<VarId, ObjectId> edge_directions;
 
 public:
+    // GQL: the hidden node variables that SOURCE(e) and DESTINATION(e) read, for an edge variable e
+    struct EdgeEndpoints {
+        VarId source;
+        VarId destination;
+    };
+    std::map<VarId, EdgeEndpoints> edge_endpoints;
+
+    // GQL: the edge variable of which a hidden node variable is an end
+    std::map<VarId, VarId> endpoint_edges;
+
     QueryContext()
     {
         buffer1 = new char[StringManager::MAX_STRING_SIZE];
@@ -104,6 +114,8 @@ public:
         var_ctx.internal_var_counter = 0;
         var_ctx.var_names = {};
         var_ctx.var_map.clear();
+        edge_endpoints.clear();
+        endpoint_edges.clear();
 
         const auto start = std::chrono::system_clock::now();
         thread_info.interruption_requested = false;

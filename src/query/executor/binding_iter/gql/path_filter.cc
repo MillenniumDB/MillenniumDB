@@ -9,11 +9,20 @@ using namespace GQL;
 PathFilter::PathFilter(
     std::unique_ptr<PathBindingIter> child_iter,
     std::vector<std::unique_ptr<BindingExpr>>&& filters,
-    const std::vector<ExprProperty>& properties
+    const std::vector<ExprProperty>& properties,
+    const std::vector<VarId>& endpoint_edges
 ) :
     child_iter(std::move(child_iter)),
     filters(std::move(filters))
 {
+    for (auto& edge : endpoint_edges) {
+        auto& ends = get_query_ctx().edge_endpoints.at(edge);
+        std::array<std::unique_ptr<ScanRange>, 3> ranges { ScanRange::get(edge, true),
+                                                           ScanRange::get(ends.source, false),
+                                                           ScanRange::get(ends.destination, false) };
+        // an undirected edge is not in this index: its ends stay null
+        endpoint_scans.emplace_back(*gql_model.edge_from_to, std::move(ranges));
+    }
     for (auto& e : properties) {
         std::array<std::unique_ptr<ScanRange>, 3> ranges { ScanRange::get(e.object, true),
                                                            ScanRange::get(e.key),
@@ -30,6 +39,9 @@ void PathFilter::begin(Binding& binding)
 {
     parent_binding = &binding;
     child_iter->begin(binding);
+    for (auto& scan : endpoint_scans) {
+        scan.begin(binding);
+    }
     for (auto& scan : prop_scans) {
         scan.begin(binding);
     }
@@ -54,6 +66,11 @@ std::unique_ptr<PathBinding> PathFilter::next()
 {
     while (auto path = child_iter->next()) {
         results_checked++;
+        for (auto& scan : endpoint_scans) {
+            scan.assign_nulls();
+            scan.reset();
+            scan.next();
+        }
         for (auto& scan : prop_scans) {
             scan.assign_nulls();
             scan.reset();
@@ -78,6 +95,9 @@ std::unique_ptr<PathBinding> PathFilter::next()
 void PathFilter::assign_nulls()
 {
     child_iter->assign_nulls();
+    for (auto& scan : endpoint_scans) {
+        scan.assign_nulls();
+    }
     for (auto& scan : prop_scans) {
         scan.assign_nulls();
     }

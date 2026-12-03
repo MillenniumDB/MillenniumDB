@@ -123,6 +123,7 @@ void PathBindingIterConstructor::visit(OpReturn& op_return)
 
         // we need to evaluate properties again if there are any in the return statement
         used_properties.clear();
+        used_endpoints.clear();
 
         std::vector<std::pair<VarId, std::unique_ptr<BindingExpr>>> return_exprs;
         for (auto& item : op_return.return_items) {
@@ -218,6 +219,10 @@ void PathBindingIterConstructor::handle_order_by(
         if (casted_expr_var) {
             order_vars.push_back(casted_expr_var->id);
             order_saved_vars.insert(casted_expr_var->id);
+
+            // an end of an edge (SOURCE(e)) is read as a property is
+            ExprToBindingExpr expr_to_binding_expr(this, {}, false);
+            casted_expr_var->accept_visitor(expr_to_binding_expr);
         } else if (casted_expr_property) {
             order_vars.push_back(casted_expr_property->value);
             order_saved_vars.insert(casted_expr_property->value);
@@ -391,9 +396,11 @@ void PathBindingIterConstructor::visit(OpWhere& op_filter)
         // A WHERE inside a quantifier or a union branch (see ExtractExprs) becomes a PathFilter
         std::vector<std::unique_ptr<BindingExpr>> path_exprs;
         std::set<ExprProperty> properties;
+        std::set<VarId> endpoints;
 
         ExprToBindingExpr expr_to_binding_expr;
         expr_to_binding_expr.collected_properties = &properties;
+        expr_to_binding_expr.collected_endpoints = &endpoints;
         for (auto& expr : op_filter.exprs) {
             expr->accept_visitor(expr_to_binding_expr);
             path_exprs.push_back(std::move(expr_to_binding_expr.tmp));
@@ -402,7 +409,8 @@ void PathBindingIterConstructor::visit(OpWhere& op_filter)
         tmp_path = std::make_unique<PathFilter>(
             std::move(tmp_path),
             std::move(path_exprs),
-            std::vector<ExprProperty>(properties.begin(), properties.end())
+            std::vector<ExprProperty>(properties.begin(), properties.end()),
+            std::vector<VarId>(endpoints.begin(), endpoints.end())
         );
         return;
     }
@@ -672,8 +680,20 @@ std::unique_ptr<BindingIter>
         }
     }
 
-    if (var_properties.size() > 0) {
-        return std::make_unique<AssignProperties>(std::move(binding_iter), std::move(var_properties));
+    std::vector<VarId> endpoint_edges;
+    for (auto& [edge, assigned] : used_endpoints) {
+        if (!assigned) {
+            assigned = true;
+            endpoint_edges.push_back(edge);
+        }
+    }
+
+    if (var_properties.size() > 0 || endpoint_edges.size() > 0) {
+        return std::make_unique<AssignProperties>(
+            std::move(binding_iter),
+            std::move(var_properties),
+            std::move(endpoint_edges)
+        );
     }
 
     return binding_iter;

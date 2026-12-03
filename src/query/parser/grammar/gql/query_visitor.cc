@@ -1708,9 +1708,15 @@ std::any QueryVisitor::visitGqlParenthesizedExpression(GQLParser::GqlParenthesiz
 std::any QueryVisitor::visitGqlPropertyReference(GQLParser::GqlPropertyReferenceContext* ctx)
 {
     LOG_VISITOR
-    // assumes a variable
+    // assumes a variable, or an end of an edge: SOURCE(e).key
     std::string var_name = ctx->expressionAtom()->getText();
     std::string property_name = ctx->propertyName()->getText();
+
+    auto function = dynamic_cast<GQLParser::GqlFunctionExpressionContext*>(ctx->expressionAtom());
+    if (function != nullptr && function->functionCall()->endpointFunction() != nullptr) {
+        visit(function);
+        var_name = get_query_ctx().get_var_name(static_cast<ExprVar&>(*current_expr).id);
+    }
 
     VarId var_id = get_query_ctx().get_or_create_var(var_name);
     VarId property_var = get_query_ctx().get_or_create_var(var_name + "." + property_name);
@@ -2028,6 +2034,46 @@ std::any QueryVisitor::visitLabelsFunction(GQLParser::LabelsFunctionContext* ctx
     return 0;
 }
 
+QueryContext::EdgeEndpoints QueryVisitor::get_edge_endpoints(const std::string& edge_name)
+{
+    bool found;
+    const VarId edge = get_query_ctx().get_var(edge_name, &found);
+
+    if (!found) {
+        throw QuerySemanticException(
+            "Condition expression contains the variable \"" + edge_name
+            + "\" which does not appear in the pattern expression."
+        );
+    }
+    auto type = singleton_types.find(edge);
+    if (type == singleton_types.end() || type->second != VarType::Edge) {
+        throw QuerySemanticException("SOURCE and DESTINATION take an edge variable.");
+    }
+
+    // The two ends are hidden node variables, named as the properties of the edge are (e.key), so
+    // that the rewriter resolves them to the edge variable. Both are read with one index lookup.
+    const VarId source = get_query_ctx().get_or_create_var(edge_name + ".SOURCE()");
+    const VarId destination = get_query_ctx().get_or_create_var(edge_name + ".DESTINATION()");
+    get_query_ctx().edge_endpoints.insert({
+        edge,
+        { source, destination }
+    });
+    get_query_ctx().endpoint_edges.insert({ source, edge });
+    get_query_ctx().endpoint_edges.insert({ destination, edge });
+    singleton_types[source] = VarType::Node;
+    singleton_types[destination] = VarType::Node;
+
+    return { source, destination };
+}
+
+std::any QueryVisitor::visitEndpointFunction(GQLParser::EndpointFunctionContext* ctx)
+{
+    LOG_VISITOR
+    const auto ends = get_edge_endpoints(ctx->variable()->getText());
+    current_expr = std::make_unique<ExprVar>(ctx->SOURCE() != nullptr ? ends.source : ends.destination);
+    return 0;
+}
+
 std::any QueryVisitor::visitPropertiesFunction(GQLParser::PropertiesFunctionContext* ctx)
 {
     LOG_VISITOR
@@ -2319,9 +2365,59 @@ std::any QueryVisitor::visitGqlDirectedExpression(GQLParser::GqlDirectedExpressi
     throw NotSupportedException("IS DIRECTED");
 }
 
-std::any QueryVisitor::visitGqlSourceDestinationExpression(GQLParser::GqlSourceDestinationExpressionContext*)
+std::any
+    QueryVisitor::visitGqlSourceDestinationExpression(GQLParser::GqlSourceDestinationExpressionContext* ctx)
 {
-    throw NotSupportedException("IS SOURCE/DESTINATION OF");
+    LOG_VISITOR
+    auto cond = ctx->sourceDestinationPredicateCond();
+
+    const std::string node_name = ctx->elementVariableReference()->getText();
+    bool found;
+    const VarId node = get_query_ctx().get_var(node_name, &found);
+    if (!found) {
+        throw QuerySemanticException(
+            "Condition expression contains the variable \"" + node_name
+            + "\" which does not appear in the pattern expression."
+        );
+    }
+    auto type = singleton_types.find(node);
+    if (type == singleton_types.end() || type->second != VarType::Node) {
+        throw QuerySemanticException("IS SOURCE OF and IS DESTINATION OF take a node variable.");
+    }
+
+    const std::string edge_name = cond->elementVariableReference()->getText();
+    const auto ends = get_edge_endpoints(edge_name);
+    const VarId edge = get_query_ctx().get_or_create_var(edge_name);
+    const VarId end = cond->SOURCE() != nullptr ? ends.source : ends.destination;
+
+    auto is_null = [](VarId var) {
+        return std::make_unique<ExprIs>(
+            std::make_unique<ExprVar>(var),
+            std::make_unique<ExprTerm>(ObjectId::get_null())
+        );
+    };
+
+    // x IS SOURCE OF e is NULL when x or e is not bound. Otherwise it is whether SOURCE(e) = x is
+    // true, which makes it FALSE for an undirected edge: it has no source.
+    std::vector<std::unique_ptr<Expr>> not_bound;
+    not_bound.push_back(is_null(node));
+    not_bound.push_back(is_null(edge));
+
+    std::vector<std::pair<std::unique_ptr<Expr>, std::unique_ptr<Expr>>> when_clauses;
+    when_clauses.push_back({ std::make_unique<ExprOr>(std::move(not_bound)),
+                             std::make_unique<ExprTerm>(ObjectId::get_null()) });
+
+    current_expr = std::make_unique<ExprSearchedCase>(
+        std::move(when_clauses),
+        std::make_unique<ExprIs>(
+            std::make_unique<ExprEquals>(std::make_unique<ExprVar>(end), std::make_unique<ExprVar>(node)),
+            std::make_unique<ExprTerm>(ObjectId(ObjectId::BOOL_TRUE))
+        )
+    );
+    if (cond->NOT() != nullptr) {
+        current_expr = std::make_unique<ExprNot>(std::move(current_expr));
+    }
+    return 0;
 }
 
 std::any QueryVisitor::visitGqlAllDifferentExpression(GQLParser::GqlAllDifferentExpressionContext*)

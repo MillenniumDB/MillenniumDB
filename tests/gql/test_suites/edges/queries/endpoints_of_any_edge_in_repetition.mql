@@ -1,0 +1,2 @@
+MATCH (x {name:"1"}) ( ( -[e]->(m) | ~[e]~(m) ) WHERE SOURCE(e).name = "1" ){1} (y)
+RETURN y.name
