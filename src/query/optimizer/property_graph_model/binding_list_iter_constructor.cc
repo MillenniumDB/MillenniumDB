@@ -333,11 +333,13 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
     // if there are nested graph patterns, we ignore the inner patterns
     if (is_first_gp) {
         is_first_gp = false;
-        // other selectors keep the search of WALK
+        // ALL, which is the default, wants every path that keeps the restrictor, and every walk
+        // when there is none. The other selectors go on from an element only the first time it is
+        // reached
         const auto& mode = op_graph_pattern.mode;
         restrictor = PathMode::DEFAULT;
-        if (mode.selector == PathMode::ALL && mode.restrictor != PathMode::WALK) {
-            restrictor = mode.restrictor;
+        if (mode.selector == PathMode::ALL) {
+            restrictor = mode.restrictor == PathMode::DEFAULT ? PathMode::WALK : mode.restrictor;
         }
         op_graph_pattern.op->accept_visitor(*this);
 
