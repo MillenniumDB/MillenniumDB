@@ -1,6 +1,7 @@
 #include "repetition.h"
 
 #include <algorithm>
+#include <cassert>
 
 Repetition::Repetition(
     std::unique_ptr<PathBindingIter> child_iter,
@@ -11,13 +12,16 @@ Repetition::Repetition(
 ) :
     child_iter(std::move(child_iter)),
     lower(lower),
-    // a restrictor needs no cap: no edge or no node repeats, and an iteration that adds nothing
-    // goes no further
+    // TRAIL, ACYCLIC and SIMPLE need no cap: no edge or no node repeats, and an iteration that adds
+    // nothing goes no further
     upper(upper.value_or(restrictor != GQL::PathMode::DEFAULT ? UINT64_MAX : MAX_REPETITIONS)),
     restrictor(restrictor),
     restricted(restrictor != GQL::PathMode::DEFAULT),
     once(restricted && once)
-{ }
+{
+    // every walk is only asked for under an upper bound: CheckUnboundedRepetition rejects the rest
+    assert(restrictor != GQL::PathMode::WALK || upper.has_value());
+}
 
 void Repetition::begin(Binding& binding)
 {
@@ -69,9 +73,11 @@ void Repetition::reset()
 
 std::unique_ptr<PathBinding> Repetition::add_iteration(const PathBinding& iteration)
 {
-    // The search only goes on from an element the first time it is reached. Below the lower bound
-    // the number of iterations counts too: a path that is too short does not rule out a longer one.
-    // A restrictor goes on from each path instead, the first time it is reached, if it keeps to it.
+    // Without a path mode (ANY and the other selectors) the search only goes on from an element the
+    // first time it is reached. Below the lower bound the number of iterations counts too: a path
+    // that is too short does not rule out a longer one.
+    // A path mode goes on from each path instead, the first time it is reached, if it keeps to it:
+    // WALK from every walk.
     const uint64_t repetitions = cur_repetitions + 1;
     if (!restricted && !visited.insert({ iteration.end_element(), std::min(repetitions, lower) }).second) {
         return nullptr;
