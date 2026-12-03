@@ -33,6 +33,9 @@ public:
     // if set, every property x.key that the expression uses is added here
     std::set<ExprProperty>* collected_properties = nullptr;
 
+    // if set, every edge variable e of which the expression uses SOURCE(e) or DESTINATION(e) is added here
+    std::set<VarId>* collected_endpoints = nullptr;
+
     // This constructor is used to visit expressions that must not have aggregations or group variables.
     ExprToBindingExpr() :
         bic(nullptr)
@@ -47,6 +50,9 @@ public:
 
     template<typename AggType, class... Args>
     void check_and_make_aggregate(Expr* expr, VarId var, Args&&... args);
+
+    // If var is an end of an edge variable (SOURCE(e), DESTINATION(e)), the ends of e have to be read
+    void note_endpoint(VarId var);
 
     void visit(ExprOr&) override;
     void visit(ExprAnd&) override;

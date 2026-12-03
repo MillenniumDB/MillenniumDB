@@ -267,19 +267,19 @@ public:
     RuleNumericFunction = 452, RuleFunctionParameter = 453, RulePropertyReference = 454, 
     RuleOneArgNumericFunctionName = 455, RuleTwoArgNumericFunctionName = 456, 
     RuleStringFunction = 457, RuleListFunction = 458, RuleCaseFunction = 459, 
-    RuleLabelsFunction = 460, RulePropertiesFunction = 461, RuleSimpleWhenClause = 462, 
-    RuleSearchedWhenClause = 463, RuleElseClause = 464, RuleWhenOperand = 465, 
-    RuleCastFunction = 466, RuleElementIdFunction = 467, RuleDatetimeValueFunction = 468, 
-    RuleDateFunction = 469, RuleTimeFunction = 470, RuleLocalTimeFunction = 471, 
-    RuleDatetimeFunction = 472, RuleLocalDatetimeFunction = 473, RuleDateFunctionParameters = 474, 
-    RuleTimeFunctionParameters = 475, RuleDatetimeFunctionParameters = 476, 
-    RuleDateString = 477, RuleTimeString = 478, RuleDatetimeString = 479, 
-    RuleDurationFunction = 480, RuleDurationFunctionParameters = 481, RuleDurationString = 482, 
-    RuleGeneralFunction = 483, RuleCollectionValueConstructor = 484, RuleTrimSpecification = 485, 
-    RuleNormalForm = 486, RuleListValueConstructor = 487, RuleRecordValueConstructor = 488, 
-    RuleField = 489, RulePathValueConstructor = 490, RuleUnsignedLiteral = 491, 
-    RuleGeneralLiteral = 492, RuleListLiteral = 493, RuleRecordLiteral = 494, 
-    RuleRecordFieldLiteral = 495, RuleKeyword = 496
+    RuleLabelsFunction = 460, RulePropertiesFunction = 461, RuleEndpointFunction = 462, 
+    RuleSimpleWhenClause = 463, RuleSearchedWhenClause = 464, RuleElseClause = 465, 
+    RuleWhenOperand = 466, RuleCastFunction = 467, RuleElementIdFunction = 468, 
+    RuleDatetimeValueFunction = 469, RuleDateFunction = 470, RuleTimeFunction = 471, 
+    RuleLocalTimeFunction = 472, RuleDatetimeFunction = 473, RuleLocalDatetimeFunction = 474, 
+    RuleDateFunctionParameters = 475, RuleTimeFunctionParameters = 476, 
+    RuleDatetimeFunctionParameters = 477, RuleDateString = 478, RuleTimeString = 479, 
+    RuleDatetimeString = 480, RuleDurationFunction = 481, RuleDurationFunctionParameters = 482, 
+    RuleDurationString = 483, RuleGeneralFunction = 484, RuleCollectionValueConstructor = 485, 
+    RuleTrimSpecification = 486, RuleNormalForm = 487, RuleListValueConstructor = 488, 
+    RuleRecordValueConstructor = 489, RuleField = 490, RulePathValueConstructor = 491, 
+    RuleUnsignedLiteral = 492, RuleGeneralLiteral = 493, RuleListLiteral = 494, 
+    RuleRecordLiteral = 495, RuleRecordFieldLiteral = 496, RuleKeyword = 497
   };
 
   explicit GQLParser(antlr4::TokenStream *input);
@@ -761,6 +761,7 @@ public:
   class CaseFunctionContext;
   class LabelsFunctionContext;
   class PropertiesFunctionContext;
+  class EndpointFunctionContext;
   class SimpleWhenClauseContext;
   class SearchedWhenClauseContext;
   class ElseClauseContext;
@@ -8237,6 +8238,7 @@ public:
     StringFunctionContext *stringFunction();
     LabelsFunctionContext *labelsFunction();
     PropertiesFunctionContext *propertiesFunction();
+    EndpointFunctionContext *endpointFunction();
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
@@ -8613,6 +8615,23 @@ public:
   };
 
   PropertiesFunctionContext* propertiesFunction();
+
+  class  EndpointFunctionContext : public antlr4::ParserRuleContext {
+  public:
+    EndpointFunctionContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    antlr4::tree::TerminalNode *LEFT_PAREN();
+    VariableContext *variable();
+    antlr4::tree::TerminalNode *RIGHT_PAREN();
+    antlr4::tree::TerminalNode *SOURCE();
+    antlr4::tree::TerminalNode *DESTINATION();
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  EndpointFunctionContext* endpointFunction();
 
   class  SimpleWhenClauseContext : public antlr4::ParserRuleContext {
   public:

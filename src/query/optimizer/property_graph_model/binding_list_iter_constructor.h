@@ -51,6 +51,10 @@ public:
 
     std::map<ExprProperty, bool> used_properties;
 
+    // the edge variables whose ends (SOURCE(e), DESTINATION(e)) the expressions read, and whether
+    // the ends are already assigned
+    std::map<VarId, bool> used_endpoints;
+
 private:
     std::unique_ptr<BindingIter> get_pending_properties(std::unique_ptr<BindingIter> binding_iter);
 

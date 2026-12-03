@@ -1,0 +1,2 @@
+MATCH (x {name:"0"}) ( -[e]->(y) | <-[e]-(y) | ~[e]~(y) )
+RETURN e.name, y.name, SOURCE(e).name, DESTINATION(e).name

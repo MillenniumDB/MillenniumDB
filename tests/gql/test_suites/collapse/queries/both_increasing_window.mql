@@ -1,0 +1,8 @@
+MATCH COLLAPSE TRAIL
+  (x)
+  ( ( -[u]->(m)-[v]-> WHERE u.ts < v.ts
+        AND SOURCE(u).balance < m.balance
+        AND m.balance < DESTINATION(v).balance )+
+  | ( (a)-[]->(b) WHERE a.balance < b.balance ) )
+  (y)
+RETURN x.name, y.name
