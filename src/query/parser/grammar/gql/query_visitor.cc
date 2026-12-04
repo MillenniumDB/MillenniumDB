@@ -362,11 +362,12 @@ std::any QueryVisitor::visitPathPattern(GQLParser::PathPatternContext* ctx)
 {
     LOG_VISITOR
 
+    // each path pattern starts from the default mode: a prefix only sets what it names, and what
+    // it leaves out must not come from the pattern before
+    path_mode = PathMode();
     auto pathPatternPrefix = ctx->pathPatternPrefix();
     if (pathPatternPrefix) {
         visit(pathPatternPrefix);
-    } else {
-        path_mode = PathMode();
     }
 
     // we copy the path mode, so we can remember it even if a child pattern overrides it
