@@ -1,0 +1,5 @@
+MATCH COLLAPSE ANY SHORTEST (a {name:"Megan"})
+    ( -[x1]->()-[y1]-> WHERE x1.ts < y1.ts )+
+    ( -[x2]->()-[y2]-> WHERE x2.ts > y2.ts )+
+    ( -[x3]->()-[y3]-> WHERE x3.ts < y3.ts )+ (b)
+RETURN DISTINCT b.name
