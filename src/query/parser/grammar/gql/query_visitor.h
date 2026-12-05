@@ -78,6 +78,9 @@ private:
     OpEdge create_edge(VarId left_node, VarId right_node, VarId edge_id, VarId direction_var, EdgeType type);
     uint64_t get_unsigned_integer(std::string& str);
 
+    // The hidden node variables that hold the two ends of an edge variable
+    QueryContext::EdgeEndpoints get_edge_endpoints(const std::string& edge_name);
+
     std::vector<std::unique_ptr<Expr>> filter_items;
     std::vector<OpReturn::Item> return_items;
 
@@ -270,6 +273,7 @@ public:
     std::any visitGqlBinarySetFunction(GQLParser::GqlBinarySetFunctionContext* ctx) override;
 
     std::any visitLabelsFunction(GQLParser::LabelsFunctionContext* ctx) override;
+    std::any visitEndpointFunction(GQLParser::EndpointFunctionContext* ctx) override;
     std::any visitPropertiesFunction(GQLParser::PropertiesFunctionContext* ctx) override;
 
     std::any visitFilterStatement(GQLParser::FilterStatementContext* ctx) override;

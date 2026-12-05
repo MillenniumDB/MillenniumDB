@@ -70,6 +70,12 @@ public:
 
     void check_group_var(VarId var_id)
     {
+        // an end of an edge (SOURCE(e), DESTINATION(e)) is grouped when the edge is
+        auto endpoint = get_query_ctx().endpoint_edges.find(var_id);
+        if (endpoint != get_query_ctx().endpoint_edges.end()) {
+            var_id = endpoint->second;
+        }
+
         if (!group_vars.count(var_id)) {
             throw QuerySemanticException(
                 "The variable \"" + get_query_ctx().get_var_name(var_id)

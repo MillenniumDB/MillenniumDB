@@ -2181,6 +2181,7 @@ functionCall
    | stringFunction
    | labelsFunction
    | propertiesFunction
+   | endpointFunction
    ;
 
 numericFunction
@@ -2260,6 +2261,11 @@ labelsFunction
 
 propertiesFunction
    : PROPERTIES LEFT_PAREN variable RIGHT_PAREN
+   ;
+
+// MillenniumDB extension: the node at which a directed edge starts, or ends
+endpointFunction
+   : (SOURCE | DESTINATION) LEFT_PAREN variable RIGHT_PAREN
    ;
 
 simpleWhenClause

@@ -1,0 +1,2 @@
+MATCH (x {name:"Jay"}) ( -[e]->(y) | <-[f]-(y) )
+RETURN y.name, x IS SOURCE OF e AS s, x IS NOT SOURCE OF e AS ns

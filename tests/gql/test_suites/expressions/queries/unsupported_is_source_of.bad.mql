@@ -1,2 +1,0 @@
-MATCH (x)-[e]->(y)
-RETURN x IS SOURCE OF e AS a

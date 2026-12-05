@@ -1,0 +1,2 @@
+MATCH (source {name:"Megan"})-[e]->(destination)
+RETURN source.name, destination.name, e.source
