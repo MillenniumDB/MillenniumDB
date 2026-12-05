@@ -389,10 +389,10 @@ std::any QueryVisitor::visitParenthesizedPathPatternExpression(
 )
 {
     LOG_VISITOR
-    // if the subpath does not contain a path mode, we use the path mode of the parent gp
-    auto pathModePrefix = ctx->pathModePrefix();
-    if (pathModePrefix) {
-        visit(pathModePrefix);
+    // the planner takes the path mode of the whole path pattern: one written here would be ignored,
+    // so the subpath always has the path mode of the parent gp
+    if (ctx->pathModePrefix()) {
+        throw NotSupportedException("Path mode inside parentheses");
     }
 
     // we copy the path mode, so we can remember it even if a child pattern overrides it

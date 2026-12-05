@@ -1,0 +1,2 @@
+MATCH COLLAPSE p = ALL WALK (x {name:"Megan"}) ( -[u]->()-[v]-> ){2} (y)
+RETURN p
