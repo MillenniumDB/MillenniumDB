@@ -12,9 +12,9 @@ Repetition::Repetition(
 ) :
     child_iter(std::move(child_iter)),
     lower(lower),
-    // TRAIL, ACYCLIC and SIMPLE need no cap: no edge or no node repeats, and an iteration that adds
-    // nothing goes no further
-    upper(upper.value_or(restrictor != GQL::PathMode::DEFAULT ? UINT64_MAX : MAX_REPETITIONS)),
+    // no cap: with a restrictor no edge or no node repeats, and an iteration that adds nothing goes
+    // no further; without one, the search goes on from an element only the first time it is reached
+    upper(upper.value_or(UINT64_MAX)),
     restrictor(restrictor),
     restricted(restrictor != GQL::PathMode::DEFAULT),
     once(restricted && once)

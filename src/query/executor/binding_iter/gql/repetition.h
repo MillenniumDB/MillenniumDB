@@ -10,8 +10,6 @@
 
 class Repetition : public PathBindingIter {
 public:
-    static constexpr uint64_t MAX_REPETITIONS = 50;
-
     Repetition(
         std::unique_ptr<PathBindingIter> child_iter,
         uint64_t lower,
