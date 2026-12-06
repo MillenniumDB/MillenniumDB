@@ -1,2 +1,2 @@
-MATCH ({_id: "N0"})((a)->(b)){1,10}
+MATCH ANY ({_id: "N0"})((a)->(b)){1,10}
 RETURN a,b

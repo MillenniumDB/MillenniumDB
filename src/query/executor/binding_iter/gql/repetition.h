@@ -46,7 +46,8 @@ private:
     uint64_t lower;
     uint64_t upper;
 
-    // TRAIL, ACYCLIC or SIMPLE: every path that keeps it, not one path per element reached
+    // WALK, TRAIL, ACYCLIC or SIMPLE: every path that keeps it, which for WALK is every walk.
+    // DEFAULT: one path per element reached
     const GQL::PathMode::Restrictor restrictor;
     const bool restricted;
     // a restrictor over a body without unions or quantifiers, which reaches each path once:

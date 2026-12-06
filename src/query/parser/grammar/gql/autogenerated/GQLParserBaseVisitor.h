@@ -2087,6 +2087,10 @@ public:
     return visitChildren(ctx);
   }
 
+  virtual std::any visitEndpointFunction(GQLParser::EndpointFunctionContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
   virtual std::any visitSimpleWhenClause(GQLParser::SimpleWhenClauseContext *ctx) override {
     return visitChildren(ctx);
   }

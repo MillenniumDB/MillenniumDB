@@ -1,0 +1,5 @@
+e.name,y.name,SOURCE(e).name,DESTINATION(e).name
+01,1,NULL,NULL
+10,1,1,0
+01,1,0,1
+02,2,0,2

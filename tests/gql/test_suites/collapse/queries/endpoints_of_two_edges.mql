@@ -1,0 +1,2 @@
+MATCH (x {name:"Megan"})-[e]->(y)-[f]->(z)
+RETURN e.name, f.name, SOURCE(e).name AS a, DESTINATION(f).name AS b

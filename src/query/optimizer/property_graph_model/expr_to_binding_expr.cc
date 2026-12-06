@@ -8,9 +8,24 @@
 
 using namespace GQL;
 
+void ExprToBindingExpr::note_endpoint(VarId var)
+{
+    auto it = get_query_ctx().endpoint_edges.find(var);
+    if (it == get_query_ctx().endpoint_edges.end()) {
+        return;
+    }
+    if (bic != nullptr) {
+        bic->used_endpoints.emplace(it->second, false);
+    }
+    if (collected_endpoints != nullptr) {
+        collected_endpoints->insert(it->second);
+    }
+}
+
 void ExprToBindingExpr::visit(ExprVar& expr_var)
 {
     tmp = std::make_unique<BindingExprVar>(expr_var.id);
+    note_endpoint(expr_var.id);
 
     if (after_group) {
         bic->group_saved_vars.insert(expr_var.id);
@@ -89,6 +104,7 @@ void ExprToBindingExpr::visit(ExprEquals& expr)
 void ExprToBindingExpr::visit(ExprProperty& expr)
 {
     tmp = std::make_unique<BindingExprVar>(expr.value);
+    note_endpoint(expr.object);
 
     if (bic != nullptr) {
         bic->used_properties.emplace(expr, false);

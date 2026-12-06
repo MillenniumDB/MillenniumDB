@@ -16,7 +16,8 @@ public:
     PathFilter(
         std::unique_ptr<PathBindingIter> child_iter,
         std::vector<std::unique_ptr<BindingExpr>>&& filters,
-        const std::vector<ExprProperty>& properties
+        const std::vector<ExprProperty>& properties,
+        const std::vector<VarId>& endpoint_edges = {}
     );
 
     void begin(Binding& binding) override;
@@ -32,6 +33,10 @@ public:
 private:
     std::unique_ptr<PathBindingIter> child_iter;
     std::vector<std::unique_ptr<BindingExpr>> filters;
+
+    // fetch the ends of the edges used by the filters (SOURCE(e), DESTINATION(e)): they come first,
+    // as a property may be that of an end
+    std::vector<IndexScan<3>> endpoint_scans;
 
     // fetch the properties used by the filters (x.key) for the current values of the variables
     std::vector<IndexScan<3>> prop_scans;
