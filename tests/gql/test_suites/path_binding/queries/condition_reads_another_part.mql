@@ -1,0 +1,2 @@
+MATCH (a {name:"N0"})-[:Follows]->(m) (-[:Follows]->){1,2} (b WHERE b.name <> m.name)
+RETURN count(*) AS c
