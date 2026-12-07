@@ -1,0 +1,3 @@
+LET l1 = [1.0]
+LET l2 = [[1], [2]]
+RETURN l1 IN l2 AS result
