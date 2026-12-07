@@ -73,6 +73,8 @@ void PathBindingIterConstructor::visit(OpReturn& op_return)
 
     for (auto& var : op_return.get_expr_vars()) {
         return_op_vars.push_back(var);
+        // the items of RETURN * have no alias, so no expression notes what they read
+        read_vars->insert(var);
     }
     op_return.op->accept_visitor(*this);
 
@@ -282,6 +284,7 @@ void PathBindingIterConstructor::visit(OpGroupBy& op_group_by)
         if (auto casted = dynamic_cast<ExprVar*>(expr); casted != nullptr) {
             auto var = casted->id;
             group_vars.insert(var);
+            read_vars->insert(var);
         } else {
             // TODO: impossible case for now
         }
@@ -351,6 +354,7 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
         tmp_iter = std::make_unique<PathToBinding>(
             std::move(tmp_path),
             op_graph_pattern.get_var_types(),
+            read_vars,
             op_graph_pattern.path_var_id,
             restrictor
         );

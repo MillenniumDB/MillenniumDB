@@ -7,12 +7,14 @@
 PathToBinding::PathToBinding(
     std::unique_ptr<PathBindingIter> iter,
     std::map<VarId, GQL::VarType> types,
+    std::shared_ptr<const std::set<VarId>> read_vars,
     std::optional<VarId> path_var,
     GQL::PathMode::Restrictor restrictor
 ) :
     child_iter(std::move(iter)),
     path_var(path_var),
     types(types),
+    read_vars(std::move(read_vars)),
     restrictor(restrictor)
 { }
 
@@ -20,6 +22,15 @@ void PathToBinding::_begin(Binding& parent_binding)
 {
     this->parent_binding = &parent_binding;
     empty_list = GQL::Conversions::pack_list({});
+
+    // the query is planned whole by now
+    build_path = path_var.has_value() && read_vars->count(*path_var);
+    built_lists.clear();
+    for (auto& [var, type] : types) {
+        if (type.is_group() && read_vars->count(var)) {
+            built_lists.insert(var);
+        }
+    }
     child_iter->begin(parent_binding);
 }
 
@@ -49,22 +60,20 @@ bool PathToBinding::_next()
         return false;
     }
 
-    // every group variable gets a list: the empty one, unless the path has elements for it
-    for (auto& [var, type] : types) {
-        if (type.is_group()) {
-            overwritten_values.emplace_back(var, (*parent_binding)[var]);
-            parent_binding->add(var, empty_list);
-        }
+    // each list that is read starts empty, unless the path has elements for it
+    for (auto var : built_lists) {
+        overwritten_values.emplace_back(var, (*parent_binding)[var]);
+        parent_binding->add(var, empty_list);
     }
 
     std::map<VarId, std::vector<ObjectId>> groups;
 
     for (auto& [element, vars] : list->elements) {
         for (auto& var : vars) {
-            if (types[var].is_group()) {
-                groups[var].push_back(element.id);
-            } else {
+            if (!types[var].is_group()) {
                 parent_binding->add(var, element.id);
+            } else if (built_lists.count(var)) {
+                groups[var].push_back(element.id);
             }
         }
     }
@@ -72,7 +81,7 @@ bool PathToBinding::_next()
     for (auto&& [var, oids] : groups) {
         parent_binding->add(var, GQL::Conversions::pack_list(oids));
     }
-    if (path_var.has_value()) {
+    if (build_path) {
         assign_path_var(list);
     }
 

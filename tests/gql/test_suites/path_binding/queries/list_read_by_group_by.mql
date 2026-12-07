@@ -1,0 +1,2 @@
+MATCH (a) (-[e:Follows]->){2,2} (b {name:"N3"})
+RETURN count(*) AS c GROUP BY e

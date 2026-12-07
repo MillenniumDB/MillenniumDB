@@ -1,0 +1,2 @@
+MATCH ANY (a {name:"N0"}) ((c)-[e:Follows]->(m))+ (b {name:"N3"})
+RETURN e:Follows AS f, m:Person AS n, c:% AS w

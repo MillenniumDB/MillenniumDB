@@ -1,0 +1,2 @@
+MATCH ANY (a {name:"N0"}) (-[e:Follows]->)+ (b {name:"N3"})
+RETURN *
