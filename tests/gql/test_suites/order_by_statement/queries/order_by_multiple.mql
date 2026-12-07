@@ -1,0 +1,6 @@
+MATCH (x:Person)
+ORDER BY x.name DESC
+LIMIT 4
+ORDER BY x
+LIMIT 2
+RETURN x

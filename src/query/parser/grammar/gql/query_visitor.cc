@@ -2118,6 +2118,10 @@ std::any QueryVisitor::visitOrderByAndPageStatement(GQLParser::OrderByAndPageSta
         offset,
         limit
     );
+    // OpOrderBy does not empty the list: do it for the next ORDER BY or LIMIT of the query
+    order_by_items.clear();
+    order_by_ascending.clear();
+    order_nulls.clear();
     return 0;
 }
 
