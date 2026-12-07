@@ -1,0 +1,2 @@
+MATCH (x: TestNode)
+RETURN MIN(x.number * 1e17) AS minimo

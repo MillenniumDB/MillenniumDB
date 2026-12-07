@@ -1,7 +1,6 @@
 #pragma once
 
 #include "graph_models/quad_model/comparisons.h"
-#include "graph_models/quad_model/conversions.h"
 #include "query/executor/binding_iter/aggregation/agg.h"
 #include "query/executor/binding_iter/binding_expr/binding_expr_printer.h"
 
@@ -12,15 +11,16 @@ public:
 
     void begin() override
     {
-        min = Conversions::pack_int(Conversions::INTEGER_MAX);
+        // null until a value comes: any start value would hide the values that sort after it
+        min = ObjectId::get_null();
     }
 
     void process() override
     {
         auto oid = expr->eval(*binding);
         if (!oid.is_null()) {
-            auto cmp = Comparisons::compare(oid, min);
-            if (cmp < 0) {
+            // null sorts first here, so the first value is taken without comparing
+            if (min.is_null() || Comparisons::compare(oid, min) < 0) {
                 min = oid;
             }
         }
@@ -29,9 +29,6 @@ public:
     // indicates the end of a group
     ObjectId get() override
     {
-        if (min == Conversions::pack_int(Conversions::INTEGER_MAX)) {
-            return ObjectId::get_null();
-        }
         return min;
     }
 
