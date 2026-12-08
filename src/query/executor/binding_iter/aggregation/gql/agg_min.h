@@ -1,7 +1,6 @@
 #pragma once
 
 #include "graph_models/gql/comparisons.h"
-#include "graph_models/gql/conversions.h"
 #include "query/executor/binding_iter/aggregation/agg.h"
 #include "query/executor/binding_iter/binding_expr/binding_expr_printer.h"
 
@@ -11,7 +10,8 @@ public:
     using Agg::Agg;
     void begin() override
     {
-        min = Conversions::pack_int(Conversions::INTEGER_MAX);
+        // null until a value comes: any start value would hide the values that sort after it
+        min = ObjectId::get_null();
     }
 
     void process() override
@@ -28,9 +28,6 @@ public:
     // indicates the end of a group
     ObjectId get() override
     {
-        if (min == Conversions::pack_int(Conversions::INTEGER_MAX)) {
-            return ObjectId::get_null();
-        }
         return min;
     }
 

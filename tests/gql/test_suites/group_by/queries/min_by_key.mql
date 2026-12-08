@@ -1,0 +1,2 @@
+MATCH (a:Person)
+RETURN a.location AS location, min(a.age) AS youngest GROUP BY location

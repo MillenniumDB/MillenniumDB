@@ -1,0 +1,2 @@
+MATCH (?x)
+RETURN MIN(?x.date), MAX(?x.date)
