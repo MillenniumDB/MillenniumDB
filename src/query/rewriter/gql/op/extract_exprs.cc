@@ -69,20 +69,79 @@ void ExtractExprs::visit(OpGraphPattern& op_graph_pattern)
     }
 }
 
+namespace {
+
+// The nodes and edges of op that expr reads, if none is a list and expr reads nothing else. A
+// property x.key, an end x.SOURCE() and its property x.SOURCE().key are variables named after x
+std::set<VarId> elements_read(const Op& op, const Expr& expr)
+{
+    std::map<std::string, VarId> elements;
+    for (auto& [var, type] : op.get_var_types()) {
+        if (type.is_singleton() && !type.is_group()) {
+            elements.emplace(get_query_ctx().get_var_name(var), var);
+        }
+    }
+    std::set<VarId> read;
+    for (auto var : expr.get_all_vars()) {
+        const auto& name = get_query_ctx().get_var_name(var);
+        // the name of an internal variable starts with a dot
+        auto element = elements.find(name.substr(0, name.find('.', 1)));
+        if (element == elements.end()) {
+            return {};
+        }
+        read.insert(element->second);
+    }
+    return read;
+}
+
+} // namespace
+
 void ExtractExprs::visit(OpWhere& op_filter)
 {
     op_filter.op->accept_visitor(*this);
 
     // A WHERE inside a quantifier or a union branch is evaluated there: per iteration or branch
-    if (graph_pattern_visited && repetition_depth == 0 && union_depth == 0) {
-        // store the exprs
-        tmp_exprs.insert(
-            tmp_exprs.end(),
-            std::make_move_iterator(op_filter.exprs.begin()),
-            std::make_move_iterator(op_filter.exprs.end())
-        );
-    } else {
+    if (!graph_pattern_visited || repetition_depth > 0 || union_depth > 0) {
         tmp = std::make_unique<OpWhere>(std::move(tmp), std::move(op_filter.exprs));
+        return;
+    }
+
+    // Elsewhere a condition stays where it is written when it reads only its own part: the nodes
+    // and edges of a parenthesized part, or the node or edge of an element pattern, in its linear
+    // pattern. The rest go to the WHERE of the whole pattern, where a group variable is a list
+    std::vector<std::unique_ptr<Op>*> parts;
+    auto element_patterns = dynamic_cast<OpBasicGraphPattern*>(tmp.get());
+    if (element_patterns == nullptr) {
+        parts.push_back(&tmp);
+    } else {
+        for (auto& pattern : element_patterns->patterns) {
+            if (dynamic_cast<OpLinearPattern*>(pattern.get()) != nullptr) {
+                parts.push_back(&pattern);
+            }
+        }
+    }
+    std::vector<std::vector<std::unique_ptr<Expr>>> part_exprs(parts.size());
+
+    for (auto& expr : op_filter.exprs) {
+        size_t i = 0;
+        for (; i < parts.size(); i++) {
+            auto read = elements_read(**parts[i], *expr);
+            // element patterns share one WHERE: one that reads two elements reads another part
+            if (read.size() == 1 || (!read.empty() && element_patterns == nullptr)) {
+                break;
+            }
+        }
+        if (i < parts.size()) {
+            part_exprs[i].push_back(std::move(expr));
+        } else {
+            tmp_exprs.push_back(std::move(expr));
+        }
+    }
+
+    for (size_t i = 0; i < parts.size(); i++) {
+        if (!part_exprs[i].empty()) {
+            *parts[i] = std::make_unique<OpWhere>(std::move(*parts[i]), std::move(part_exprs[i]));
+        }
     }
 }
 

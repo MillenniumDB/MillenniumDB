@@ -1,0 +1,2 @@
+MATCH ((a {name:"N0"}) (-[x:Follows]->){0,2} (b) WHERE labels(x) = [])
+RETURN count(*) AS c

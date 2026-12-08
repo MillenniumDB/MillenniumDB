@@ -1,0 +1,2 @@
+MATCH (a {name:"N0"}) (-[:Follows]->){1,2} ()-[:Follows]->({name: "N" || "3"})
+RETURN count(*) AS c
