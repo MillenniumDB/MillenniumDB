@@ -1,0 +1,3 @@
+LET l1 = [NULL, 1]
+LET l2 = [2, 3]
+RETURN l1 < l2 AS result
