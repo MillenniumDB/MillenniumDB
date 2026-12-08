@@ -1,0 +1,5 @@
+MATCH (x:Person)-[e:Follows]->(y)
+ORDER BY e.name DESC, y
+LIMIT 5
+RETURN e.name, y
+ORDER BY e.name
