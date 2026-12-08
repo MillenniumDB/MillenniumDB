@@ -1,0 +1,2 @@
+MATCH ANY SHORTEST ACYCLIC (a)<-[]-(m) (<-[]-)+ (b {name:"s"})
+RETURN a.name

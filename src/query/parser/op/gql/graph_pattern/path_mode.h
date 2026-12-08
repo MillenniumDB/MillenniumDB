@@ -28,6 +28,13 @@ public:
     Restrictor restrictor = DEFAULT;
     uint64_t path_count = 1;
 
+    // ANY, ANY SHORTEST and SHORTEST 1 return one path for each first and last element
+    bool one_path_per_pair() const
+    {
+        return path_count == 1
+            && (selector == ANY || selector == ANY_SHORTEST || selector == SHORTEST_PATH_COUNT);
+    }
+
     std::ostream& print_to_ostream(std::ostream& os, int indent = 0) const
     {
         std::map<Selector, std::string> selector_to_str = {

@@ -1,0 +1,2 @@
+MATCH COLLAPSE ANY TRAIL (a {name:"Jay"}) -[x]->
+RETURN x.name

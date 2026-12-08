@@ -27,6 +27,19 @@ public:
 
     void print(std::ostream& os, int indent = 0, bool stats = false) const override;
 
+    // The first and the last element of the path of the current row, and its number of edges.
+    // An empty path has null for both ends
+    struct Ends {
+        PathElement first = PathElement::node(ObjectId::get_null());
+        PathElement last = PathElement::node(ObjectId::get_null());
+        uint64_t edges = 0;
+    };
+
+    const Ends& ends() const
+    {
+        return current_ends;
+    }
+
     std::unique_ptr<PathBindingIter> child_iter;
 
     std::optional<VarId> path_var = std::nullopt;
@@ -49,6 +62,8 @@ private:
 
     // made once: the list of a group variable that has no element on the path
     ObjectId empty_list;
+
+    Ends current_ends;
 
     void restore_overwritten_values();
 };

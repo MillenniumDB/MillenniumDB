@@ -1,0 +1,3 @@
+MATCH ANY SHORTEST (a {name:"s"})-[]->(x)-[e]->(m) (-[]->)* (b)
+WHERE e:A AND x.name = "a1"
+RETURN b.name

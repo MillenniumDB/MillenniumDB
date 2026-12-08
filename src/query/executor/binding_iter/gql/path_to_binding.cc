@@ -68,7 +68,13 @@ bool PathToBinding::_next()
 
     std::map<VarId, std::vector<ObjectId>> groups;
 
+    current_ends = {};
+    if (!list->elements.empty()) {
+        current_ends.first = list->elements.front().element;
+        current_ends.last = list->elements.back().element;
+    }
     for (auto& [element, vars] : list->elements) {
+        current_ends.edges += element.is_edge;
         for (auto& var : vars) {
             if (!types[var].is_group()) {
                 parent_binding->add(var, element.id);

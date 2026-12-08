@@ -1,0 +1,2 @@
+MATCH ANY (a WHERE a.v > 1)-[]->(m) (-[]->)* (b)
+RETURN a.name, b.name

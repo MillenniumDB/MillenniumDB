@@ -1,0 +1,2 @@
+MATCH SHORTEST 1 (a {name:"s"}) ((-[:A]->()-[:A]->()-[:A]->) | (-[:A]->()-[:B]->)) (-[:B]->)+ (b)
+RETURN b.name

@@ -1,0 +1,2 @@
+MATCH p = ANY SHORTEST ACYCLIC (a {name:"s"}) (-[]->)+ (b {name:"e"})
+RETURN p

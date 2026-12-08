@@ -21,6 +21,17 @@ public:
 
     void print(std::ostream& os, int indent = 0, bool stats = false) override;
 
+    const PathBindingIter& first() const
+    {
+        return *left;
+    }
+
+    // hands both sides over to PatternSearch, which runs them itself
+    std::pair<std::unique_ptr<PathBindingIter>, std::unique_ptr<PathBindingIter>> release()
+    {
+        return { std::move(left), std::move(right) };
+    }
+
 private:
     std::unique_ptr<PathBindingIter> left;
     std::unique_ptr<PathBindingIter> right;

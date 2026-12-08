@@ -1,5 +1,10 @@
 #pragma once
 
+#include "query/parser/op/gql/graph_pattern/op_basic_graph_pattern.h"
+#include "query/parser/op/gql/graph_pattern/op_graph_pattern.h"
+#include "query/parser/op/gql/graph_pattern/op_linear_pattern.h"
+#include "query/parser/op/gql/graph_pattern/op_node.h"
+#include "query/parser/op/gql/graph_pattern/op_where.h"
 #include "query/parser/op/gql/op.h"
 
 namespace GQL {
@@ -60,6 +65,49 @@ public:
         }
 
         return result;
+    }
+
+    // The variables whose value depends on the path that a selector chose: those of the patterns
+    // that return one path for each pair, but for the node at each end of such a pattern. The
+    // WHERE of the MATCH comes after the selectors: a condition of it pushed into such a pattern
+    // would choose among the paths. A condition on the first or the last node holds for every
+    // path of a pair or for none, so it may go into the pattern, where the scan starts from it
+    std::set<VarId> get_vars_chosen_by_selector() const
+    {
+        std::set<VarId> res;
+        for (auto& pattern : patterns) {
+            auto graph_pattern = dynamic_cast<const OpGraphPattern*>(pattern.get());
+            if (graph_pattern == nullptr || !graph_pattern->mode.one_path_per_pair()) {
+                continue;
+            }
+            auto vars = graph_pattern->get_all_vars();
+
+            // the body is under the conditions over the pattern, if it has any
+            const Op* body = graph_pattern->op.get();
+            if (auto where = dynamic_cast<const OpWhere*>(body)) {
+                body = where->op.get();
+            }
+            auto basic_graph_pattern = dynamic_cast<const OpBasicGraphPattern*>(body);
+            if (basic_graph_pattern != nullptr && !basic_graph_pattern->patterns.empty()) {
+                // an end inside a quantifier, a union or a parenthesized part is left out
+                auto end_node = [&](const Op& part, bool first) {
+                    auto linear_pattern = dynamic_cast<const OpLinearPattern*>(&part);
+                    if (linear_pattern == nullptr || linear_pattern->patterns.empty()) {
+                        return;
+                    }
+                    auto& element = first ? linear_pattern->patterns.front()
+                                          : linear_pattern->patterns.back();
+                    auto node = dynamic_cast<const OpNode*>(element.get());
+                    if (node != nullptr && node->on_path) {
+                        vars.erase(node->id);
+                    }
+                };
+                end_node(*basic_graph_pattern->patterns.front(), true);
+                end_node(*basic_graph_pattern->patterns.back(), false);
+            }
+            res.merge(vars);
+        }
+        return res;
     }
 
     std::ostream& print_to_ostream(std::ostream& os, int indent = 0) const override

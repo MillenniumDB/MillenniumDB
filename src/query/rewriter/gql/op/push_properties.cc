@@ -84,6 +84,12 @@ void PushProperties::visit(OpWhere& op_filter)
             visitor.pushable_vars.insert(var);
         }
     }
+    // nor from the WHERE of a MATCH onto a variable whose value a selector chooses
+    if (auto pattern_list = dynamic_cast<OpGraphPatternList*>(op_filter.op.get())) {
+        for (auto var : pattern_list->get_vars_chosen_by_selector()) {
+            visitor.pushable_vars.erase(var);
+        }
+    }
     for (auto& expr : op_filter.exprs) {
         expr->accept_visitor(visitor);
 

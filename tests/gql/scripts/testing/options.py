@@ -58,6 +58,7 @@ TEST_SUITES: list[str] = [
     "list_exprs",
     "collapse",
     "trail",
+    "selector",
 ]
 
 # Tests with the following query files fill be ignored

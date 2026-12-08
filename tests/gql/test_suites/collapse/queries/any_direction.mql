@@ -1,0 +1,2 @@
+MATCH COLLAPSE ANY (a {name:"Megan"}) ( -[x]-()-[y]- WHERE x.ts < y.ts )+ (b)
+RETURN b.name

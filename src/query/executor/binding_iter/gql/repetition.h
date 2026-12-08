@@ -31,6 +31,27 @@ public:
 
     void print(std::ostream& os, int indent, bool stats) override;
 
+    // for PatternSearch, which runs the body itself. Plain: without a restrictor
+    bool is_plain() const
+    {
+        return !restricted;
+    }
+
+    uint64_t get_lower() const
+    {
+        return lower;
+    }
+
+    uint64_t get_upper() const
+    {
+        return upper;
+    }
+
+    std::unique_ptr<PathBindingIter> release_child()
+    {
+        return std::move(child_iter);
+    }
+
 private:
     std::unique_ptr<PathBindingIter> child_iter;
 
