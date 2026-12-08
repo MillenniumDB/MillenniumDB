@@ -22,6 +22,8 @@ PathFilter::PathFilter(
                                                            ScanRange::get(ends.destination, false) };
         // an undirected edge is not in this index: its ends stay null
         endpoint_scans.emplace_back(*gql_model.edge_from_to, std::move(ranges));
+        ends_read.push_back({ edge, ends.source, ends.destination, {} });
+        ends_read.back().slots.resize(1 << SLOT_BITS);
     }
     for (auto& e : properties) {
         std::array<std::unique_ptr<ScanRange>, 3> ranges { ScanRange::get(e.object, true),
@@ -32,6 +34,8 @@ PathFilter::PathFilter(
         } else {
             prop_scans.emplace_back(*gql_model.edge_key_value, std::move(ranges));
         }
+        properties_read.push_back({ e.object, e.value, {} });
+        properties_read.back().slots.resize(1 << SLOT_BITS);
     }
 }
 
@@ -66,15 +70,30 @@ std::unique_ptr<PathBinding> PathFilter::next()
 {
     while (auto path = child_iter->next()) {
         results_checked++;
-        for (auto& scan : endpoint_scans) {
-            scan.assign_nulls();
-            scan.reset();
-            scan.next();
+        for (size_t i = 0; i < endpoint_scans.size(); i++) {
+            auto& [edge, source, destination, slots] = ends_read[i];
+            auto element = (*parent_binding)[edge];
+            auto& read = slots[slot(element)];
+            if (read[0] != element) {
+                endpoint_scans[i].assign_nulls();
+                endpoint_scans[i].reset();
+                endpoint_scans[i].next();
+                read = { element, (*parent_binding)[source], (*parent_binding)[destination] };
+            }
+            parent_binding->add(source, read[1]);
+            parent_binding->add(destination, read[2]);
         }
-        for (auto& scan : prop_scans) {
-            scan.assign_nulls();
-            scan.reset();
-            scan.next();
+        for (size_t i = 0; i < prop_scans.size(); i++) {
+            auto& [object, value, slots] = properties_read[i];
+            auto element = (*parent_binding)[object];
+            auto& read = slots[slot(element)];
+            if (read[0] != element) {
+                prop_scans[i].assign_nulls();
+                prop_scans[i].reset();
+                prop_scans[i].next();
+                read = { element, (*parent_binding)[value] };
+            }
+            parent_binding->add(value, read[1]);
         }
 
         bool pass_filters = true;

@@ -1,0 +1,3 @@
+MATCH COLLAPSE ANY SHORTEST (a {name:"Megan"})
+    ( -[x]->()-[y]-> WHERE x.ts < y.ts AND x.amount = y.amount )+ (b)
+RETURN DISTINCT b.name
