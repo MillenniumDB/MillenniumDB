@@ -1,0 +1,6 @@
+MATCH (x)-[e:Owns]->(y)
+ORDER BY e.name
+LIMIT 5
+RETURN x.name AS owner, COUNT(y) AS books
+GROUP BY owner
+ORDER BY owner

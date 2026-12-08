@@ -1,0 +1,5 @@
+MATCH (x)-[e:Owns]->(y)
+FILTER x.name >= "N2"
+ORDER BY e.name DESC
+LIMIT 4
+RETURN x.name AS owner, y.name AS book, e.name AS edge_name

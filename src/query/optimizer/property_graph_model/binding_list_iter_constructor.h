@@ -6,6 +6,7 @@
 #include "query/executor/binding_iter/aggregation/agg.h"
 #include "query/executor/binding_iter/gql/path_binding_iter.h"
 #include "query/optimizer/plan/plan.h"
+#include "query/optimizer/property_graph_model/expr_read_collector.h"
 #include "query/parser/expr/gql/expr.h"
 #include "query/parser/expr/gql/expr_property.h"
 #include "query/parser/op/gql/graph_pattern/path_mode.h"
@@ -64,6 +65,10 @@ private:
 
     bool is_first_iter = true;
     bool is_first_gp = true;
+    bool after_return = false;
+
+    DownstreamReads post_statements_reads;
+    DownstreamReads current_downstream_reads;
 
     // TRAIL, ACYCLIC or SIMPLE, alone or after ALL, for the path pattern being built; else DEFAULT
     PathMode::Restrictor restrictor = PathMode::DEFAULT;
@@ -78,6 +83,7 @@ private:
     std::set<VarId> seen_nodes;
     std::set<VarId> possible_disjoint_nodes;
     std::set<VarId> assigned_vars;
+    std::set<VarId> bound_vars;
     std::set<VarId> graph_pattern_vars;
     std::vector<VarId> linear_pattern_vars;
     std::set<VarId> linear_pattern_off_path_vars;

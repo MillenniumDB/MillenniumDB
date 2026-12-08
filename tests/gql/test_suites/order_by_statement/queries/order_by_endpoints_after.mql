@@ -1,0 +1,4 @@
+MATCH (x)-[e:Owns]->(y)
+ORDER BY x.name DESC, e.name ASC
+LIMIT 3
+RETURN SOURCE(e).name AS src, DESTINATION(e).name AS dst, e.name AS edge_name
