@@ -1,0 +1,7 @@
+MATCH (x)-[e:Owns]->(y)
+LET owner_name = x.name
+ORDER BY e.name
+LIMIT 4
+LET book_name = y.name
+ORDER BY book_name DESC, e.name ASC
+RETURN owner_name, book_name, e.name AS edge_name

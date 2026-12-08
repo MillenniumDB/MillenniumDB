@@ -1,0 +1,5 @@
+MATCH p = (x:Person)-[e:Owns]->(y:Book)
+ORDER BY e.name
+LIMIT 3
+FILTER y.name <> "B6"
+RETURN p, x.name AS owner
