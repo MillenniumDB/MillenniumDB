@@ -1,0 +1,5 @@
+MATCH (x)-[e:Owns]->(y)
+ORDER BY e.name
+LIMIT 5
+RETURN x.name AS owner, e.name AS edge_name
+ORDER BY y.name DESC, edge_name ASC

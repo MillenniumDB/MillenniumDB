@@ -37,6 +37,7 @@
 #include "query/optimizer/property_graph_model/plan/node_property_plan.h"
 #include "query/optimizer/property_graph_model/plan/undirected_directed_edge_plan.h"
 #include "query/optimizer/property_graph_model/plan/undirected_edge_plan.h"
+#include "query/optimizer/property_graph_model/read_collector_visitor.h"
 #include "query/parser/expr/gql/expr_property.h"
 #include "query/parser/op/gql/ops.h"
 
@@ -76,6 +77,12 @@ void PathBindingIterConstructor::visit(OpReturn& op_return)
         // the items of RETURN * have no alias, so no expression notes what they read
         read_vars->insert(var);
     }
+
+    post_statements_reads = {};
+    ReadCollectorVisitor return_read_collector(post_statements_reads);
+    return_read_collector.visit(op_return);
+    current_downstream_reads = post_statements_reads;
+
     op_return.op->accept_visitor(*this);
 
     std::vector<std::pair<VarId, std::unique_ptr<BindingExpr>>> exprs_without_agg;
@@ -154,14 +161,24 @@ void PathBindingIterConstructor::visit(OpReturn& op_return)
     }
 
     if (op_return.op_order_by != nullptr) {
+        after_return = true;
         op_return.op_order_by->accept_visitor(*this);
+        after_return = false;
     }
 }
 
 void PathBindingIterConstructor::visit(OpQueryStatements& op_statements)
 {
-    for (auto& op : op_statements.ops) {
-        op->accept_visitor(*this);
+    for (size_t i = 0; i < op_statements.ops.size(); i++) {
+        auto* op_order_by = dynamic_cast<OpOrderBy*>(op_statements.ops[i].get());
+        if (op_order_by != nullptr && !op_order_by->items.empty()) {
+            current_downstream_reads = post_statements_reads;
+            ReadCollectorVisitor collector(current_downstream_reads);
+            for (size_t j = i + 1; j < op_statements.ops.size(); j++) {
+                op_statements.ops[j]->accept_visitor(collector);
+            }
+        }
+        op_statements.ops[i]->accept_visitor(*this);
     }
 }
 
@@ -251,8 +268,38 @@ void PathBindingIterConstructor::handle_order_by(
         tmp_iter = std::make_unique<ExprEvaluator>(std::move(tmp_iter), std::move(exprs_to_eval));
     }
 
-    for (auto& var : return_op_vars) {
-        order_saved_vars.insert(var);
+    if (after_return) {
+        for (auto& var : return_op_vars) {
+            order_saved_vars.insert(var);
+        }
+    } else {
+        auto add_var_if_bound = [&](VarId var) {
+            auto ep_it = get_query_ctx().endpoint_edges.find(var);
+            if (ep_it != get_query_ctx().endpoint_edges.end()) {
+                VarId edge = ep_it->second;
+                auto used_ep_it = used_endpoints.find(edge);
+                if (used_ep_it != used_endpoints.end() && used_ep_it->second) {
+                    order_saved_vars.insert(var);
+                } else if (bound_vars.count(edge)) {
+                    order_saved_vars.insert(edge);
+                }
+            } else if (bound_vars.count(var)) {
+                order_saved_vars.insert(var);
+            }
+        };
+
+        for (const auto& prop : current_downstream_reads.properties) {
+            auto it = used_properties.find(prop);
+            if (it != used_properties.end() && it->second) {
+                order_saved_vars.insert(prop.value);
+            } else {
+                add_var_if_bound(prop.object);
+            }
+        }
+
+        for (const auto& var : current_downstream_reads.vars) {
+            add_var_if_bound(var);
+        }
     }
     if (null_order[0]) {
         tmp_iter = std::make_unique<OrderBy>(
@@ -275,6 +322,10 @@ void PathBindingIterConstructor::handle_order_by(
 
 void PathBindingIterConstructor::visit(OpGroupBy& op_group_by)
 {
+    ReadCollectorVisitor group_read_collector(post_statements_reads);
+    group_read_collector.visit(op_group_by);
+    current_downstream_reads = post_statements_reads;
+
     op_group_by.op->accept_visitor(*this);
     grouping = true;
     has_group_by = true;
@@ -299,6 +350,7 @@ void PathBindingIterConstructor::visit(OpLet& op_let)
     for (auto& let_item : op_let.items) {
         let_item.expr->accept_visitor(expr_to_binding_expr);
         binding_exprs.emplace_back(let_item.var_id, std::move(expr_to_binding_expr.tmp));
+        bound_vars.insert(let_item.var_id);
     }
 
     auto cur_iter = get_pending_properties(std::make_unique<SingleResultBindingIter>());
@@ -350,6 +402,10 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
             restrictor = mode.restrictor == PathMode::DEFAULT ? PathMode::WALK : mode.restrictor;
         }
         op_graph_pattern.op->accept_visitor(*this);
+
+        if (op_graph_pattern.path_var_id.has_value()) {
+            bound_vars.insert(*op_graph_pattern.path_var_id);
+        }
 
         tmp_iter = std::make_unique<PathToBinding>(
             std::move(tmp_path),
@@ -557,10 +613,12 @@ void PathBindingIterConstructor::visit(OpLinearPattern& op_linear_pattern)
     for (auto& plan : base_plans) {
         for (auto var : plan->get_vars()) {
             assigned_vars.insert(var);
+            bound_vars.insert(var);
         }
     }
     // get_vars leaves out input vars, such as the first node when the path on its left binds it
     assigned_vars.insert(linear_pattern_vars.front());
+    bound_vars.insert(linear_pattern_vars.front());
 
     auto first_var = linear_pattern_vars.front();
 

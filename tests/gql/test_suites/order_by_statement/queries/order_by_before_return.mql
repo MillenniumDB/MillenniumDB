@@ -1,0 +1,4 @@
+MATCH (x)-[e]->(y)
+ORDER BY e.name
+FILTER y:Book
+RETURN x.name AS owner, e.name AS edge_name

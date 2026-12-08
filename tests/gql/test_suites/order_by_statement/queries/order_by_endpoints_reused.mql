@@ -1,0 +1,5 @@
+MATCH (x)-[e:Owns]->(y)
+FILTER SOURCE(e).name >= "N2"
+ORDER BY e.name
+LIMIT 4
+RETURN SOURCE(e).name AS src, DESTINATION(e).name AS dst, e.name AS edge_name

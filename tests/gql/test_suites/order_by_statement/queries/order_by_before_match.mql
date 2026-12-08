@@ -1,0 +1,6 @@
+MATCH (x:Person)-[e:Follows]->(y:Person)
+ORDER BY e.name
+LIMIT 3
+MATCH (y)-[o:Owns]->(b:Book)
+ORDER BY e.name, o.name
+RETURN x.name AS follower, y.name AS followed, b.name AS book
