@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -12,6 +14,7 @@ public:
     PathToBinding(
         std::unique_ptr<PathBindingIter> iter,
         std::map<VarId, GQL::VarType> types,
+        std::shared_ptr<const std::set<VarId>> read_vars,
         std::optional<VarId> path_var = std::nullopt,
         GQL::PathMode::Restrictor restrictor = GQL::PathMode::DEFAULT
     );
@@ -32,6 +35,11 @@ private:
     Binding* parent_binding;
 
     std::map<VarId, GQL::VarType> types;
+
+    // what something after the pattern reads: a path or a list that it does not read is not built
+    std::shared_ptr<const std::set<VarId>> read_vars;
+    bool build_path = false;
+    std::set<VarId> built_lists;
 
     // TRAIL, ACYCLIC or SIMPLE: a path that breaks it is not a match
     const GQL::PathMode::Restrictor restrictor;

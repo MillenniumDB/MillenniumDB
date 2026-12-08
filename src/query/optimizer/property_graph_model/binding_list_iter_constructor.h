@@ -55,6 +55,10 @@ public:
     // the ends are already assigned
     std::map<VarId, bool> used_endpoints;
 
+    // The variables that something after a path pattern reads. It is complete once the whole query
+    // is planned, before any PathToBinding runs, which builds a path or a list only if it is here
+    std::shared_ptr<std::set<VarId>> read_vars = std::make_shared<std::set<VarId>>();
+
 private:
     std::unique_ptr<BindingIter> get_pending_properties(std::unique_ptr<BindingIter> binding_iter);
 

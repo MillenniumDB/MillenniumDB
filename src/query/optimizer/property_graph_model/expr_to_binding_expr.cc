@@ -22,10 +22,18 @@ void ExprToBindingExpr::note_endpoint(VarId var)
     }
 }
 
+void ExprToBindingExpr::note_read(VarId var)
+{
+    if (bic != nullptr) {
+        bic->read_vars->insert(var);
+    }
+}
+
 void ExprToBindingExpr::visit(ExprVar& expr_var)
 {
     tmp = std::make_unique<BindingExprVar>(expr_var.id);
     note_endpoint(expr_var.id);
+    note_read(expr_var.id);
 
     if (after_group) {
         bic->group_saved_vars.insert(expr_var.id);
@@ -79,16 +87,19 @@ void ExprToBindingExpr::visit(ExprNot& expr)
 void ExprToBindingExpr::visit(ExprHasNodeLabel& expr)
 {
     tmp = std::make_unique<BindingExprHasNodeLabel>(expr.node_id, expr.label_id);
+    note_read(expr.node_id);
 }
 
 void ExprToBindingExpr::visit(ExprHasEdgeLabel& expr)
 {
     tmp = std::make_unique<BindingExprHasEdgeLabel>(expr.edge_id, expr.label_id);
+    note_read(expr.edge_id);
 }
 
 void ExprToBindingExpr::visit(ExprWildcardLabel& expr)
 {
     tmp = std::make_unique<BindingExprWildcardLabel>(expr.var_id, expr.type);
+    note_read(expr.var_id);
 }
 
 void ExprToBindingExpr::visit(ExprEquals& expr)
@@ -105,6 +116,7 @@ void ExprToBindingExpr::visit(ExprProperty& expr)
 {
     tmp = std::make_unique<BindingExprVar>(expr.value);
     note_endpoint(expr.object);
+    note_read(expr.object);
 
     if (bic != nullptr) {
         bic->used_properties.emplace(expr, false);
@@ -544,6 +556,7 @@ void ExprToBindingExpr::visit(ExprLabels& expr)
     } else {
         tmp = std::make_unique<BindingExprEdgeLabels>(expr.var);
     }
+    note_read(expr.var);
 }
 
 void ExprToBindingExpr::visit(ExprCast& expr)
@@ -555,6 +568,7 @@ void ExprToBindingExpr::visit(ExprCast& expr)
 void ExprToBindingExpr::visit(ExprProperties& expr)
 {
     tmp = std::make_unique<BindingExprProperties>(expr.var, expr.type);
+    note_read(expr.var);
 }
 
 void ExprToBindingExpr::visit(ExprIn& expr)

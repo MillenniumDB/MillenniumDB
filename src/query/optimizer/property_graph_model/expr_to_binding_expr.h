@@ -54,6 +54,9 @@ public:
     // If var is an end of an edge variable (SOURCE(e), DESTINATION(e)), the ends of e have to be read
     void note_endpoint(VarId var);
 
+    // An expression after a path pattern reads var (see read_vars in PathBindingIterConstructor)
+    void note_read(VarId var);
+
     void visit(ExprOr&) override;
     void visit(ExprAnd&) override;
     void visit(ExprNot&) override;
