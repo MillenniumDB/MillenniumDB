@@ -343,6 +343,11 @@ public:
         tmp = expr.clone();
     }
 
+    void visit(ExprList& expr)
+    {
+        tmp = expr.clone();
+    }
+
     void visit(ExprSimpleCase& expr)
     {
         tmp = expr.clone();

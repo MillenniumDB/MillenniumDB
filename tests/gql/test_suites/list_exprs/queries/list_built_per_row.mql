@@ -1,0 +1,2 @@
+MATCH p = (x:import)-[e]->(y)
+RETURN [1, p, y.missing, "k"] AS l

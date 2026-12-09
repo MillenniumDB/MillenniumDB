@@ -1,0 +1,3 @@
+MATCH (x:import)-[e]->(y)
+ORDER BY e
+RETURN [y.prop] AS l

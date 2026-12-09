@@ -49,6 +49,7 @@
 #include "query/executor/binding_iter/binding_expr/gql/binding_expr_normalize.h" // IWYU pragma: export
 #include "query/executor/binding_iter/binding_expr/gql/binding_expr_nullif.h" // IWYU pragma: export
 #include "query/executor/binding_iter/binding_expr/gql/binding_expr_coalesce.h" // IWYU pragma: export
+#include "query/executor/binding_iter/binding_expr/gql/binding_expr_list.h" // IWYU pragma: export
 #include "query/executor/binding_iter/binding_expr/gql/binding_expr_simplecase.h" // IWYU pragma: export
 #include "query/executor/binding_iter/binding_expr/gql/binding_expr_searchedcase.h" // IWYU pragma: export
 #include "query/executor/binding_iter/binding_expr/gql/binding_expr_cast.h" // IWYU pragma: export

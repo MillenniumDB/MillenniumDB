@@ -110,6 +110,7 @@ public:
     void visit(ExprNormalize&) override;
     void visit(ExprNullIf&) override;
     void visit(ExprCoalesce&) override;
+    void visit(ExprList&) override;
     void visit(ExprSimpleCase&) override;
     void visit(ExprSearchedCase&) override;
     void visit(ExprCast&) override;

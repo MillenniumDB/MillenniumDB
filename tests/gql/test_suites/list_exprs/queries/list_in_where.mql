@@ -1,0 +1,3 @@
+MATCH (x:import)-[e]->(y)
+WHERE [x.prop, y.prop] = [["N1", "000000001"], [1, 3, 4]]
+RETURN e.prop AS p
