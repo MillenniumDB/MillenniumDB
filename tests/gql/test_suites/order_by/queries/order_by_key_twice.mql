@@ -1,0 +1,4 @@
+MATCH (n:TestNode)
+WHERE n.number2 >= 44
+RETURN n.number2, n.word
+ORDER BY n.number2 DESC, n.number2, n.word DESC
