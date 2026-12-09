@@ -30,6 +30,10 @@ public:
     // true if expression is from order by or return
     bool after_group = false;
 
+    // Aggregates are allowed only where the rows are grouped: in the RETURN and its ORDER BY.
+    // Not in the WHERE of a MATCH, FILTER, LET or an ORDER BY statement before the RETURN
+    bool aggregates_allowed = false;
+
     // if set, every property x.key that the expression uses is added here
     std::set<ExprProperty>* collected_properties = nullptr;
 

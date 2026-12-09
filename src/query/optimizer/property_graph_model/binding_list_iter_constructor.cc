@@ -143,6 +143,7 @@ void PathBindingIterConstructor::visit(OpReturn& op_return)
     for (auto& item : op_return.return_items) {
         if (item.alias.has_value()) {
             ExprToBindingExpr expr_to_binding_expr(this, *item.alias, true);
+            expr_to_binding_expr.aggregates_allowed = true;
             item.expr->accept_visitor(expr_to_binding_expr);
 
             if (!item.expr->has_aggregation()) {
@@ -190,6 +191,7 @@ void PathBindingIterConstructor::visit(OpReturn& op_return)
         for (auto& item : op_return.return_items) {
             if (item.alias.has_value()) {
                 ExprToBindingExpr expr_to_binding_expr(this, *item.alias, false);
+                expr_to_binding_expr.aggregates_allowed = true;
                 item.expr->accept_visitor(expr_to_binding_expr);
 
                 if (aliases_not_in_group_by.count(*item.alias)) {
@@ -309,6 +311,7 @@ void PathBindingIterConstructor::handle_order_by(
             order_saved_vars.insert(var);
 
             ExprToBindingExpr expr_to_binding_expr(this, {}, false);
+            expr_to_binding_expr.aggregates_allowed = after_return;
             expr->accept_visitor(expr_to_binding_expr);
             exprs_to_eval.emplace_back(var, std::move(expr_to_binding_expr.tmp));
         }

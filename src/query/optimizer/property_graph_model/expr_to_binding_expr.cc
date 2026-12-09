@@ -687,7 +687,7 @@ void ExprToBindingExpr::check_and_make_aggregate(Expr* expr, VarId var, Args&&..
     if (bic == nullptr) {
         throw QuerySemanticException("Aggregation where it is not allowed");
     }
-    if (!bic->grouping) {
+    if (!bic->grouping || !aggregates_allowed) {
         throw QuerySemanticException("Aggregation where it is not allowed");
     }
     if (inside_aggregation) {
