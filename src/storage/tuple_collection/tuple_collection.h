@@ -24,19 +24,20 @@ struct OrderInfo {
         std::vector<VarId>&& order_vars,
         std::vector<bool>&& ascending,
         const std::set<VarId>& other_saved_vars
-    ) :
-        ascending(ascending)
+    )
     {
-        // to avoid having duplicates in saved_vars
+        assert(order_vars.size() == ascending.size());
+
+        // to avoid having duplicates in saved_vars. A key written again sorts nothing more, as rows
+        // that tie on its first place have equal values for it, so its direction goes with it
         std::set<VarId> inserted_vars;
 
-        for (auto& var : order_vars) {
-            if (inserted_vars.insert(var).second) {
-                saved_vars.push_back(var);
+        for (size_t i = 0; i < order_vars.size(); i++) {
+            if (inserted_vars.insert(order_vars[i]).second) {
+                saved_vars.push_back(order_vars[i]);
+                this->ascending.push_back(ascending[i]);
             }
         }
-
-        assert(saved_vars.size() == ascending.size());
 
         for (auto& var : other_saved_vars) {
             if (inserted_vars.insert(var).second) {
