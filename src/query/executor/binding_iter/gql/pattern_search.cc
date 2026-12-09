@@ -3,12 +3,9 @@
 #include <algorithm>
 #include <string>
 
-#include "extend_right.h"
 #include "linear_pattern_path.h"
 #include "path_filter.h"
 #include "query/exceptions.h"
-#include "repetition.h"
-#include "union_path.h"
 
 namespace GQL {
 
@@ -24,91 +21,21 @@ bool is_one_node(const PathBindingIter& iter)
 }
 } // namespace
 
-PatternSearch::PatternSearch(std::unique_ptr<PathBindingIter> tree, bool shortest) :
+PatternSearch::PatternSearch(
+    std::unique_ptr<PathBindingIter> source,
+    PatternAutomaton automaton,
+    bool shortest
+) :
+    source(std::move(source)),
+    one_node_starts(is_one_node(*this->source)),
+    automaton(std::move(automaton)),
     shortest(shortest)
-{
-    // the planner joins the fragments of a path pattern from the left: the leftmost one is the
-    // source, and each fragment after it starts where the path on its left ends
-    std::vector<std::unique_ptr<PathBindingIter>> fragments;
-    while (auto* extend = dynamic_cast<ExtendRight*>(tree.get())) {
-        auto [left, right] = extend->release();
-        fragments.push_back(std::move(right));
-        tree = std::move(left);
-    }
-    source = std::move(tree);
-    one_node_starts = is_one_node(*source);
-
-    first_position = new_position();
-    uint32_t position = first_position;
-    for (auto it = fragments.rbegin(); it != fragments.rend(); ++it) {
-        const Part part = compile(std::move(*it));
-        transitions[position].push_back({ part.start });
-        position = part.end;
-    }
-    last_position = position;
-}
-
-uint32_t PatternSearch::new_position()
-{
-    transitions.emplace_back();
-    loop_at.push_back(-1);
-    return static_cast<uint32_t>(transitions.size() - 1);
-}
-
-PatternSearch::Part PatternSearch::compile(std::unique_ptr<PathBindingIter> iter)
-{
-    if (auto* extend = dynamic_cast<ExtendRight*>(iter.get())) {
-        auto [left, right] = extend->release();
-        const Part first = compile(std::move(left));
-        const Part second = compile(std::move(right));
-        transitions[first.end].push_back({ second.start });
-        return { first.start, second.end };
-    }
-
-    if (auto* path_union = dynamic_cast<UnionPath*>(iter.get())) {
-        const uint32_t start = new_position();
-        const uint32_t end = new_position();
-        for (auto& branch : path_union->release()) {
-            const Part part = compile(std::move(branch));
-            transitions[start].push_back({ part.start });
-            transitions[part.end].push_back({ end });
-        }
-        return { start, end };
-    }
-
-    if (auto* repetition = dynamic_cast<Repetition*>(iter.get()); repetition && repetition->is_plain()) {
-        // the body is one step: a quantifier or a union inside it is run by its own iterators
-        const auto loop = static_cast<int32_t>(loops.size());
-        loops.push_back({
-            repetition->get_lower(),
-            repetition->get_upper(),
-            repetition->get_upper() != UINT64_MAX,
-        });
-        const auto step = static_cast<int32_t>(steps.size());
-        steps.push_back(repetition->release_child());
-
-        const uint32_t start = new_position();
-        const uint32_t head = new_position();
-        const uint32_t end = new_position();
-        loop_at[head] = loop;
-        transitions[start].push_back({ head, -1, loop, -1, -1 });
-        transitions[head].push_back({ head, step, -1, loop, -1 });
-        transitions[head].push_back({ end, -1, -1, -1, loop });
-        return { start, end };
-    }
-
-    const auto step = static_cast<int32_t>(steps.size());
-    steps.push_back(std::move(iter));
-    const uint32_t start = new_position();
-    const uint32_t end = new_position();
-    transitions[start].push_back({ end, step });
-    return { start, end };
-}
+{ }
 
 void PatternSearch::begin(Binding& binding)
 {
     source->begin(binding);
-    for (auto& step : steps) {
+    for (auto& step : automaton.steps) {
         step->begin(binding);
     }
     loaded = false;
@@ -139,7 +66,7 @@ void PatternSearch::set_right_boundary(ObjectId)
 void PatternSearch::assign_nulls()
 {
     source->assign_nulls();
-    for (auto& step : steps) {
+    for (auto& step : automaton.steps) {
         step->assign_nulls();
     }
 }
@@ -147,7 +74,7 @@ void PatternSearch::assign_nulls()
 void PatternSearch::assign_empty()
 {
     source->assign_empty();
-    for (auto& step : steps) {
+    for (auto& step : automaton.steps) {
         step->assign_empty();
     }
 }
@@ -183,7 +110,7 @@ void PatternSearch::push_start(PathBinding&& path)
         length += bound.element.is_edge;
     }
     const PathElement end = path.end_element();
-    push({ NONE, first_position, 0, length, end, std::move(path) });
+    push({ NONE, automaton.first_position, 0, length, end, std::move(path) });
 }
 
 bool PatternSearch::next_start()
@@ -214,17 +141,18 @@ bool PatternSearch::next_start()
 
 uint64_t PatternSearch::rank_of(uint32_t position, uint64_t count) const
 {
-    const int32_t loop = loop_at[position];
+    const int32_t loop = automaton.loop_at[position];
     if (loop < 0) {
         return 0;
     }
-    return loops[loop].bounded ? count : std::min(count, loops[loop].lower);
+    const auto& bounds = automaton.loops[loop];
+    return bounds.bounded ? count : std::min(count, bounds.lower);
 }
 
 PatternSearch::Key PatternSearch::key_of(uint32_t position, const PathElement& element, uint64_t count) const
 {
-    const int32_t loop = loop_at[position];
-    return { position, element, loop < 0 ? 0 : std::min(count, loops[loop].lower) };
+    const int32_t loop = automaton.loop_at[position];
+    return { position, element, loop < 0 ? 0 : std::min(count, automaton.loops[loop].lower) };
 }
 
 // Below the lower bound of its loop the count is part of the state: a path that is too short does
@@ -321,15 +249,15 @@ void PatternSearch::expand(uint32_t index)
     const PathElement element = states[index].element;
     stat_expanded++;
 
-    for (const auto& transition : transitions[position]) {
+    for (const auto& transition : automaton.transitions[position]) {
         uint64_t next_count = 0;
         if (transition.iterates >= 0) {
-            const Loop& loop = loops[transition.iterates];
+            const auto& loop = automaton.loops[transition.iterates];
             if (loop.bounded && count >= loop.upper) {
                 continue;
             }
             next_count = loop.bounded ? count + 1 : std::min(count + 1, loop.lower);
-        } else if (transition.exits >= 0 && count < loops[transition.exits].lower) {
+        } else if (transition.exits >= 0 && count < automaton.loops[transition.exits].lower) {
             continue;
         }
 
@@ -338,7 +266,7 @@ void PatternSearch::expand(uint32_t index)
             continue;
         }
 
-        auto& step = *steps[transition.step];
+        auto& step = *automaton.steps[transition.step];
         stat_step_runs++;
         step.set_left_boundary(element);
         while (auto piece = step.next()) {
@@ -388,7 +316,7 @@ std::unique_ptr<PathBinding> PatternSearch::next()
         // One path for each start and end: a state is kept once for each position and element, so
         // the first path to arrive at the last position is the only one, and for ANY SHORTEST it
         // is a shortest
-        const bool is_answer = states[index].position == last_position;
+        const bool is_answer = states[index].position == automaton.last_position;
         // a state is expanded whole before its path is returned, so no step is in the middle of
         // its scan when the variables are cleared and the row is written
         expand(index);
@@ -410,11 +338,8 @@ void PatternSearch::print(std::ostream& os, int indent, bool stats)
            << " expanded: " << stat_expanded << " step_runs: " << stat_step_runs << " pieces: " << stat_pieces
            << " rows: " << stat_rows << "]\n";
     }
-    os << std::string(indent, ' ') << "PatternSearch(" << (shortest ? "ANY SHORTEST" : "ANY")
-       << ", positions: " << transitions.size() << ", steps: " << steps.size() << ")\n";
+    os << std::string(indent, ' ') << "PatternSearch(" << (shortest ? "ANY SHORTEST" : "ANY") << ")\n";
     source->print(os, indent + 2, stats);
-    for (auto& step : steps) {
-        step->print(os, indent + 2, stats);
-    }
+    automaton.print(os, indent + 2, stats);
 }
 } // namespace GQL

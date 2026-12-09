@@ -20,7 +20,7 @@ public:
 
     void print(std::ostream& os, int indent, bool stats) override;
 
-    // hands its branches over to PatternSearch, which runs them itself
+    // hands its branches over to PatternAutomaton: PatternSearch runs them itself
     std::vector<std::unique_ptr<PathBindingIter>> release()
     {
         return std::move(iters);
