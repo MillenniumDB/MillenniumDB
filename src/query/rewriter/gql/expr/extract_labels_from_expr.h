@@ -308,6 +308,11 @@ public:
         tmp = expr.clone();
     }
 
+    void visit(GQL::ExprList& expr)
+    {
+        tmp = expr.clone();
+    }
+
     void visit(GQL::ExprSimpleCase& expr)
     {
         tmp = expr.clone();

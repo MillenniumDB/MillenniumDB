@@ -52,6 +52,7 @@
 #include "query/parser/expr/gql/expr_normalize.h" // IWYU pragma: export
 #include "query/parser/expr/gql/expr_nullif.h" // IWYU pragma: export
 #include "query/parser/expr/gql/expr_coalesce.h" // IWYU pragma: export
+#include "query/parser/expr/gql/expr_list.h" // IWYU pragma: export
 #include "query/parser/expr/gql/expr_simplecase.h" // IWYU pragma: export
 #include "query/parser/expr/gql/expr_searchedcase.h" // IWYU pragma: export
 #include "query/parser/expr/gql/expr_cast.h" // IWYU pragma: export

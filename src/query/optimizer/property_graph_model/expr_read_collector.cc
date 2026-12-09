@@ -333,6 +333,13 @@ void ExprReadCollector::visit(ExprCoalesce& expr)
     }
 }
 
+void ExprReadCollector::visit(ExprList& expr)
+{
+    for (const auto& e : expr.exprs) {
+        e->accept_visitor(*this);
+    }
+}
+
 void ExprReadCollector::visit(ExprSimpleCase& expr)
 {
     expr.case_operand->accept_visitor(*this);

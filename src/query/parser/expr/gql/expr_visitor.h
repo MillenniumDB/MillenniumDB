@@ -54,6 +54,7 @@ class ExprMultiTrim;
 class ExprNormalize;
 class ExprNullIf;
 class ExprCoalesce;
+class ExprList;
 class ExprSimpleCase;
 class ExprSearchedCase;
 class ExprCast;
@@ -130,6 +131,7 @@ public:
     virtual void visit(GQL::ExprNormalize&) = 0;
     virtual void visit(GQL::ExprNullIf&) = 0;
     virtual void visit(GQL::ExprCoalesce&) = 0;
+    virtual void visit(GQL::ExprList&) = 0;
     virtual void visit(GQL::ExprSimpleCase&) = 0;
     virtual void visit(GQL::ExprSearchedCase&) = 0;
     virtual void visit(GQL::ExprCast&) = 0;

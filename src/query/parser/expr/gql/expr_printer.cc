@@ -394,6 +394,18 @@ void ExprPrinter::visit(ExprCoalesce& expr)
     os << ')';
 }
 
+void ExprPrinter::visit(ExprList& expr)
+{
+    os << '[';
+    for (size_t i = 0; i < expr.exprs.size(); i++) {
+        if (i > 0) {
+            os << ", ";
+        }
+        expr.exprs[i]->accept_visitor(*this);
+    }
+    os << ']';
+}
+
 void ExprPrinter::visit(ExprSimpleCase& expr)
 {
     os << "CASE ";

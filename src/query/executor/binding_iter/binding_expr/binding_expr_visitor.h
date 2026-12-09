@@ -163,6 +163,7 @@ class BindingExprMultiTrim;
 class BindingExprNormalize;
 class BindingExprNullIf;
 class BindingExprCoalesce;
+class BindingExprList;
 class BindingExprSimpleCase;
 class BindingExprSearchedCase;
 class BindingExprCast;
@@ -331,6 +332,7 @@ public:
     virtual void visit(GQL::BindingExprNormalize&) { throw LogicException("visit GQL::BindingExprNormalize not implemented"); }
     virtual void visit(GQL::BindingExprNullIf&) { throw LogicException("visit GQL::BindingExprNullIf not implemented"); }
     virtual void visit(GQL::BindingExprCoalesce&) { throw LogicException("visit GQL::BindingExprCoalesce not implemented"); }
+    virtual void visit(GQL::BindingExprList&) { throw LogicException("visit GQL::BindingExprList not implemented"); }
     virtual void visit(GQL::BindingExprSimpleCase&) { throw LogicException("visit GQL::BindingExprSimpleCase not implemented"); }
     virtual void visit(GQL::BindingExprSearchedCase&) { throw LogicException("visit GQL::BindingExprSearchedCase not implemented"); }
     virtual void visit(GQL::BindingExprCast&) { throw LogicException("visit GQL::BindingExprCast not implemented"); }

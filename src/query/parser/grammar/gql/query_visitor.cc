@@ -1906,15 +1906,27 @@ std::any QueryVisitor::visitNullLiteral(GQLParser::NullLiteralContext*)
 
 std::any QueryVisitor::visitListValueConstructor(GQLParser::ListValueConstructorContext* ctx)
 {
-    std::vector<ObjectId> list;
+    // A list of constants is built here, once. Any other is built for each row
+    std::vector<std::unique_ptr<Expr>> exprs;
+    bool constant = true;
 
     for (auto& expr : ctx->expression()) {
+        current_expr = nullptr;
         visit(expr);
-        if (current_expr != nullptr) {
-            if (auto expr_term = dynamic_cast<ExprTerm*>(current_expr.get())) {
-                list.push_back(expr_term->term);
-            }
+        if (current_expr == nullptr) {
+            throw NotSupportedException(expr->getText() + " inside a list");
         }
+        constant = constant && dynamic_cast<ExprTerm*>(current_expr.get()) != nullptr;
+        exprs.push_back(std::move(current_expr));
+    }
+
+    if (!constant) {
+        current_expr = std::make_unique<ExprList>(std::move(exprs));
+        return 0;
+    }
+    std::vector<ObjectId> list;
+    for (auto& expr : exprs) {
+        list.push_back(static_cast<ExprTerm*>(expr.get())->term);
     }
     ObjectId list_oid = Conversions::pack_list(list);
     current_expr = std::make_unique<ExprTerm>(list_oid);

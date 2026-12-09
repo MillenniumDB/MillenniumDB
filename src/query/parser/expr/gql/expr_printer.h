@@ -69,6 +69,7 @@ public:
     void visit(GQL::ExprNormalize&) override;
     void visit(GQL::ExprNullIf&) override;
     void visit(GQL::ExprCoalesce&) override;
+    void visit(GQL::ExprList&) override;
     void visit(GQL::ExprSimpleCase&) override;
     void visit(GQL::ExprSearchedCase&) override;
     void visit(GQL::ExprCast&) override;

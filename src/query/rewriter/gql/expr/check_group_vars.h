@@ -115,6 +115,13 @@ public:
         }
     }
 
+    void visit(ExprList& expr) override
+    {
+        for (auto& child : expr.exprs) {
+            child->accept_visitor(*this);
+        }
+    }
+
     void visit(ExprSimpleCase& expr) override
     {
         expr.case_operand->accept_visitor(*this);

@@ -144,6 +144,21 @@ public:
         }
     }
 
+    void visit(GQL::ExprList& expr) override
+    {
+        for (auto& rule : rules) {
+            for (auto& child : expr.exprs) {
+                if (rule->is_possible_to_regroup(child)) {
+                    child = rule->regroup(std::move(child));
+                    has_rewritten = true;
+                }
+            }
+        }
+        for (auto& child : expr.exprs) {
+            child->accept_visitor(*this);
+        }
+    }
+
     void visit(GQL::ExprCos& expr) override
     {
         visit_expr_with_expr<ExprCos>(expr);

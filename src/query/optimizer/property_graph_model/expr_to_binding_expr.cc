@@ -494,6 +494,17 @@ void ExprToBindingExpr::visit(ExprCoalesce& expr)
     tmp = std::make_unique<BindingExprCoalesce>(std::move(expressions));
 }
 
+void ExprToBindingExpr::visit(ExprList& expr)
+{
+    std::vector<std::unique_ptr<BindingExpr>> expressions;
+    for (const auto& expression : expr.exprs) {
+        expression->accept_visitor(*this);
+        expressions.push_back(std::move(tmp));
+    }
+
+    tmp = std::make_unique<BindingExprList>(std::move(expressions));
+}
+
 void ExprToBindingExpr::visit(ExprSimpleCase& expr)
 {
     expr.case_operand->accept_visitor(*this);
