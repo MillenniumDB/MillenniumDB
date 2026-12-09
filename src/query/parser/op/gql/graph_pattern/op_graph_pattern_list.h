@@ -68,7 +68,7 @@ public:
     }
 
     // The variables whose value depends on the path that a selector chose: those of the patterns
-    // that return one path for each pair, but for the node at each end of such a pattern. The
+    // that keep some paths of each pair, but for the node at each end of such a pattern. The
     // WHERE of the MATCH comes after the selectors: a condition of it pushed into such a pattern
     // would choose among the paths. A condition on the first or the last node holds for every
     // path of a pair or for none, so it may go into the pattern, where the scan starts from it
@@ -77,7 +77,7 @@ public:
         std::set<VarId> res;
         for (auto& pattern : patterns) {
             auto graph_pattern = dynamic_cast<const OpGraphPattern*>(pattern.get());
-            if (graph_pattern == nullptr || !graph_pattern->mode.one_path_per_pair()) {
+            if (graph_pattern == nullptr || !graph_pattern->mode.selects_per_pair()) {
                 continue;
             }
             auto vars = graph_pattern->get_all_vars();

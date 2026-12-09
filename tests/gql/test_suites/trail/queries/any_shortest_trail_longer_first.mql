@@ -1,0 +1,2 @@
+MATCH ANY SHORTEST TRAIL (a {name:"c1"})-[]-(x) (-[]-)+ (b {name:"c1"})
+RETURN x.name AS x

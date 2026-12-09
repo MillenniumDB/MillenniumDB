@@ -1,0 +1,2 @@
+MATCH ANY 2 TRAIL (a {name:"c1"}) (-[:C]->){2,} (b {name:"c1"})
+RETURN count(*) AS c

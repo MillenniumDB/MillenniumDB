@@ -1,0 +1,2 @@
+MATCH p = ALL SHORTEST TRAIL (a {name:"s"}) (-[:T]->)+ (b)
+RETURN b.name, p

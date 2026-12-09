@@ -1,0 +1,2 @@
+MATCH SHORTEST 2 TRAIL GROUP (a {name:"c1"}) (-[:C]->){2,} (b {name:"c1"})
+RETURN count(*) AS c
