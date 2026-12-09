@@ -1,0 +1,2 @@
+MATCH ANY (a)-[:A]->(m) (-[]->)+ (b {name:"e"})
+RETURN a.name

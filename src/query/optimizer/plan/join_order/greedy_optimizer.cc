@@ -4,6 +4,20 @@
 
 #include "query/optimizer/plan/join/index_nested_loop_plan.h"
 
+size_t GreedyOptimizer::first_plan(const std::vector<std::unique_ptr<Plan>>& base_plans)
+{
+    size_t best_index = 0;
+    double best_cost = std::numeric_limits<double>::infinity();
+    for (size_t j = 0; j < base_plans.size(); j++) {
+        auto current_element_cost = base_plans[j]->estimate_cost();
+        if (current_element_cost < best_cost) {
+            best_cost = current_element_cost;
+            best_index = j;
+        }
+    }
+    return best_index;
+}
+
 std::unique_ptr<Plan> GreedyOptimizer::get_plan(
     const std::vector<std::unique_ptr<Plan>>& real_base_plans,
     std::optional<size_t> first
@@ -19,20 +33,9 @@ std::unique_ptr<Plan> GreedyOptimizer::get_plan(
     }
 
     // choose the first scan
-    int best_index = 0;
+    assert(!first.has_value() || *first < base_plans_size);
+    size_t best_index = first.has_value() ? *first : first_plan(base_plans);
     double best_cost = std::numeric_limits<double>::infinity();
-    if (first.has_value()) {
-        assert(*first < base_plans_size);
-        best_index = *first;
-    } else {
-        for (size_t j = 0; j < base_plans_size; j++) {
-            auto current_element_cost = base_plans[j]->estimate_cost();
-            if (current_element_cost < best_cost) {
-                best_cost = current_element_cost;
-                best_index = j;
-            }
-        }
-    }
     auto root_plan = std::move(base_plans[best_index]);
 
     // choose the next scan and make a Join (left deep plan)

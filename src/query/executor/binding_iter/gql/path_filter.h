@@ -31,6 +31,11 @@ public:
 
     void print(std::ostream& os, int indent, bool stats) override;
 
+    const PathBindingIter& child() const
+    {
+        return *child_iter;
+    }
+
 private:
     std::unique_ptr<PathBindingIter> child_iter;
     std::vector<std::unique_ptr<BindingExpr>> filters;

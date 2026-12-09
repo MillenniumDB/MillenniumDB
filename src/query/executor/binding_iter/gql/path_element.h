@@ -59,3 +59,14 @@ struct PathElement {
              < std::tie(other.is_edge, other.id, other.direction, other.from, other.to);
     }
 };
+
+// For unordered containers
+struct PathElementHash {
+    size_t operator()(const PathElement& element) const noexcept
+    {
+        // an edge taken in the other direction starts at its other end
+        uint64_t h = element.id.id * 0x9E3779B97F4A7C15ULL;
+        h ^= (element.from.id + 0x7F4A7C15ULL + (h << 6) + (h >> 2));
+        return h ^ (element.is_edge ? 0x5555555555555555ULL : 0);
+    }
+};

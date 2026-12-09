@@ -1,0 +1,16 @@
+S :N name:"s" v:1
+P :N name:"p" v:1
+Q :N name:"q" v:1
+A1 :N name:"a1" v:2
+A2 :N name:"a2" v:1
+R :N name:"r" v:1
+E :N name:"e" v:1
+Z :N name:"z" v:1
+S->P :A
+P->Q :B
+Q->E :B
+S->A1 :A
+A1->A2 :A
+A2->R :A
+R->E :B
+E->Z :B

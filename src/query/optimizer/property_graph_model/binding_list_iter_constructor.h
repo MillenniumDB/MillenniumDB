@@ -5,6 +5,7 @@
 #include "query/executor/binding_iter.h"
 #include "query/executor/binding_iter/aggregation/agg.h"
 #include "query/executor/binding_iter/gql/path_binding_iter.h"
+#include "query/executor/binding_iter/gql/path_to_binding.h"
 #include "query/optimizer/plan/plan.h"
 #include "query/optimizer/property_graph_model/expr_read_collector.h"
 #include "query/parser/expr/gql/expr.h"
@@ -74,6 +75,31 @@ private:
     PathMode::Restrictor restrictor = PathMode::DEFAULT;
     // whether the body has a union or a quantifier: if not, a restrictor reaches each path once
     bool union_or_quantifier = false;
+
+    // ANY, ANY SHORTEST and SHORTEST 1 return one path for each first and last element of the path.
+    // PatternSearch finds them when the path pattern being built has a quantifier and can be
+    // searched by state: no TRAIL, ACYCLIC or SIMPLE, no variable that the pattern binds in two of
+    // its linear patterns, since the later one would read it from the row, and no condition over
+    // the pattern that reads more of the path than its two ends. The iterators list the paths of
+    // any other pattern, and OnePathPerPair keeps one for each pair, after the conditions over the
+    // pattern. Without a quantifier they list every path, so nothing is to be searched
+    bool one_per_pair_selector = false; // the path pattern being built has such a selector
+    bool search_by_state = true;
+    bool has_quantifier = false;
+    bool first_linear_pattern = true;
+    int quantifier_or_union_depth = 0;
+    std::set<VarId> vars_before_pattern;
+    std::set<VarId> vars_of_linear_patterns;
+    std::optional<VarId> first_var_of_path; // on the first element of the path
+    std::optional<VarId> last_var_of_path; // on the last one, outside quantifiers and unions
+    // the conditions over the pattern, which ExtractExprs did not leave inside it, if there are any
+    const std::vector<std::unique_ptr<Expr>>* where_over_pattern = nullptr;
+    // what that WHERE has to put after its filter: one row for each pair, from this PathToBinding
+    const PathToBinding* pattern_paths = nullptr;
+    bool pattern_shortest = false;
+    bool pattern_start_by_start = false;
+    // The first node of the linear pattern just built, if the pattern was split there
+    std::optional<VarId> linear_pattern_split_at;
 
     std::vector<VarId> return_op_vars;
 
