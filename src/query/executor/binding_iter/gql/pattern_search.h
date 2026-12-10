@@ -3,16 +3,26 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <queue>
 #include <unordered_map>
 #include <vector>
 
 #include <boost/unordered/unordered_flat_map.hpp>
+#include <boost/unordered/unordered_flat_set.hpp>
 
 #include "path_binding_iter.h"
 #include "pattern_automaton.h"
+#include "query/executor/binding_iter.h"
 
 namespace GQL {
+
+// The nodes that can end a match, when the planner knows them: the last node of the path, bound
+// before the pattern if scan is null, or else the nodes that scan binds to it
+struct PatternEnds {
+    VarId var;
+    std::unique_ptr<BindingIter> scan;
+};
 
 // One search for a whole path pattern under ANY or ANY SHORTEST: it returns one path for each first
 // and last element.
@@ -25,14 +35,20 @@ namespace GQL {
 // the element at which the path so far ends, and the count of the loop it is in. It keeps a
 // pointer to the state it came from, and a path is built from the pointers when it is returned.
 // The first path to reach each end is returned. ANY takes the states in the order they are
-// reached, ANY SHORTEST in the order of their edges.
+// reached, ANY SHORTEST in the order of their edges. When the nodes that can end a match are known
+// and few, the search of a start stops once it has returned a path to each.
 //
 // It is only right when what can follow a partial path depends on its state alone. The planner
 // builds it when no variable that the pattern binds is in two of its linear patterns, and no
 // condition of the pattern reads more than its own part or the two ends of the path.
 class PatternSearch : public PathBindingIter {
 public:
-    PatternSearch(std::unique_ptr<PathBindingIter> source, PatternAutomaton automaton, bool shortest);
+    PatternSearch(
+        std::unique_ptr<PathBindingIter> source,
+        PatternAutomaton automaton,
+        bool shortest,
+        std::optional<PatternEnds> ends
+    );
 
     void begin(Binding& binding) override;
     void reset() override;
@@ -111,6 +127,17 @@ private:
     };
     boost::unordered_flat_map<Key, Seen, KeyHash> seen;
 
+    // The nodes that can end a match, read as the search begins, or for each row of the parent when
+    // they are a node bound before the pattern. More than MAX_ENDS are not kept: each start is then
+    // searched whole
+    static constexpr size_t MAX_ENDS = 1000;
+    std::optional<PatternEnds> ends;
+    Binding* parent_binding = nullptr;
+    bool ends_known = false;
+    boost::unordered_flat_set<uint64_t> end_ids;
+    // those of them that the current start has answered
+    size_t ends_answered = 0;
+
     // counters, for print
     uint64_t stat_starts = 0;
     uint64_t stat_states = 0;
@@ -118,7 +145,9 @@ private:
     uint64_t stat_step_runs = 0;
     uint64_t stat_pieces = 0;
     uint64_t stat_rows = 0;
+    uint64_t stat_stopped = 0;
 
+    void load_ends();
     void load_starts();
     // starts the search of the next start, if there is one
     bool next_start();

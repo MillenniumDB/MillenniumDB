@@ -24,16 +24,20 @@ bool is_one_node(const PathBindingIter& iter)
 PatternSearch::PatternSearch(
     std::unique_ptr<PathBindingIter> source,
     PatternAutomaton automaton,
-    bool shortest
+    bool shortest,
+    std::optional<PatternEnds> ends
 ) :
     source(std::move(source)),
     one_node_starts(is_one_node(*this->source)),
     automaton(std::move(automaton)),
-    shortest(shortest)
+    shortest(shortest),
+    ends(std::move(ends))
 { }
 
 void PatternSearch::begin(Binding& binding)
 {
+    parent_binding = &binding;
+    load_ends();
     source->begin(binding);
     for (auto& step : automaton.steps) {
         step->begin(binding);
@@ -46,6 +50,9 @@ void PatternSearch::begin(Binding& binding)
 
 void PatternSearch::reset()
 {
+    if (ends && ends->scan == nullptr) {
+        load_ends();
+    }
     source->reset();
     loaded = false;
     starts.clear();
@@ -79,6 +86,31 @@ void PatternSearch::assign_empty()
     }
 }
 
+void PatternSearch::load_ends()
+{
+    end_ids.clear();
+    ends_known = false;
+    if (!ends) {
+        return;
+    }
+    if (ends->scan == nullptr) {
+        end_ids.insert((*parent_binding)[ends->var].id);
+        ends_known = true;
+        return;
+    }
+    ends->scan->begin(*parent_binding);
+    while (ends->scan->next()) {
+        if (end_ids.size() == MAX_ENDS) {
+            end_ids.clear();
+            ends->scan->assign_nulls();
+            return;
+        }
+        end_ids.insert((*parent_binding)[ends->var].id);
+    }
+    ends->scan->assign_nulls();
+    ends_known = true;
+}
+
 void PatternSearch::load_starts()
 {
     std::unordered_map<PathElement, size_t, PathElementHash> group_of;
@@ -106,6 +138,7 @@ void PatternSearch::clear_search()
     states.clear();
     fifo.clear();
     by_length = {};
+    ends_answered = 0;
 }
 
 void PatternSearch::push_start(PathBinding&& path)
@@ -299,6 +332,10 @@ std::unique_ptr<PathBinding> PatternSearch::build(uint32_t index) const
 
 std::unique_ptr<PathBinding> PatternSearch::next()
 {
+    // no node can end a match
+    if (ends_known && end_ids.empty()) {
+        return nullptr;
+    }
     while (true) {
         uint32_t index;
         if (!pop(index)) {
@@ -321,6 +358,15 @@ std::unique_ptr<PathBinding> PatternSearch::next()
             // The steps ran in the order of the search and left their last values in the row. The
             // parent sets the variables of the path; those of a branch not taken must be null
             assign_nulls();
+            // A start answers each end once: once it has answered every node that can end a match,
+            // the rest of its search can return nothing. A path that ends with an edge, under
+            // MATCH COLLAPSE, answers none of them
+            const PathElement& end = states[index].element;
+            if (ends_known && !end.is_edge && end_ids.count(end.id.id) && ++ends_answered == end_ids.size()) {
+                fifo.clear();
+                by_length = {};
+                stat_stopped++;
+            }
             return path;
         }
     }
@@ -331,9 +377,16 @@ void PatternSearch::print(std::ostream& os, int indent, bool stats)
     if (stats) {
         os << std::string(indent, ' ') << "[starts: " << stat_starts << " states: " << stat_states
            << " expanded: " << stat_expanded << " step_runs: " << stat_step_runs << " pieces: " << stat_pieces
-           << " rows: " << stat_rows << "]\n";
+           << " rows: " << stat_rows << " stopped: " << stat_stopped << "]\n";
     }
-    os << std::string(indent, ' ') << "PatternSearch(" << (shortest ? "ANY SHORTEST" : "ANY") << ")\n";
+    os << std::string(indent, ' ') << "PatternSearch(" << (shortest ? "ANY SHORTEST" : "ANY");
+    if (ends) {
+        os << ", ends: " << ends->var << (ends->scan ? "" : ", bound before");
+    }
+    os << ")\n";
+    if (ends && ends->scan) {
+        ends->scan->print(os, indent + 2, stats);
+    }
     source->print(os, indent + 2, stats);
     automaton.print(os, indent + 2, stats);
 }
