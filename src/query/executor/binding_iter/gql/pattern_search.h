@@ -7,6 +7,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include <boost/unordered/unordered_flat_map.hpp>
+
 #include "path_binding_iter.h"
 
 namespace GQL {
@@ -124,9 +126,15 @@ private:
     // ANY SHORTEST: in the order of their edges, and of arrival among paths of one length
     using Queued = std::pair<uint64_t, uint32_t>;
     std::priority_queue<Queued, std::vector<Queued>, std::greater<>> by_length;
-    std::unordered_map<Key, uint64_t, KeyHash> best; // the least count with which a state was reached
-    // ANY SHORTEST: for each state the shortest path that waits in the queue, as (edges, count)
-    std::unordered_map<Key, std::pair<uint64_t, uint64_t>, KeyHash> waiting;
+    // For each state: the least count with which it was settled, and under ANY SHORTEST the
+    // shortest path that waits in the queue, as (edges, count). One flat table, so that a push and
+    // a pop look a state up once and no state allocates
+    struct Seen {
+        uint64_t settled = UINT64_MAX;
+        uint64_t waiting_length = UINT64_MAX;
+        uint64_t waiting_count = UINT64_MAX;
+    };
+    boost::unordered_flat_map<Key, Seen, KeyHash> seen;
 
     // counters, for print
     uint64_t stat_starts = 0;
@@ -147,9 +155,7 @@ private:
 
     Key key_of(uint32_t position, const PathElement& element, uint64_t count) const;
     uint64_t rank_of(uint32_t position, uint64_t count) const;
-    // whether a state reached before can do all that this one can
-    bool dominated(uint32_t position, const PathElement& element, uint64_t count) const;
-    void record(uint32_t position, const PathElement& element, uint64_t count);
+    Seen& seen_of(const State& state);
 
     void push(State&& state);
     bool pop(uint32_t& index);

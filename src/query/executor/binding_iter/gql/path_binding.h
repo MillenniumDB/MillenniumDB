@@ -160,7 +160,9 @@ public:
             BoundElement& last = elements.back();
             if (last.element.is_edge == first->element.is_edge) {
                 assert(last.element == first->element);
-                last.vars.insert(first->vars.begin(), first->vars.end());
+                for (auto var : first->vars) {
+                    last.vars.insert(var);
+                }
                 ++first;
             } else {
                 assert(last.element.end_node() == first->element.start_node());

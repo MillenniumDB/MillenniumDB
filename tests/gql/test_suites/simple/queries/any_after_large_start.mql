@@ -1,0 +1,2 @@
+MATCH ANY (a) ((-[:Loops]->){1000,} | (-[]->)+) (b)
+RETURN a.name AS a, b.name AS b
