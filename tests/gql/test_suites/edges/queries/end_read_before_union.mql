@@ -1,0 +1,3 @@
+MATCH ()-[e {name:"10"}]->() WHERE SOURCE(e) IS NOT NULL
+MATCH (x {name:"0"}) ( <-[e WHERE SOURCE(e) IS NOT NULL]-(y) | -[f]->(z) )
+RETURN SOURCE(e).name, z.name

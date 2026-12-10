@@ -113,13 +113,9 @@ std::unique_ptr<PathBinding> PathFilter::next()
 
 void PathFilter::assign_nulls()
 {
+    // The ends and properties it read stay: an element bound before the pattern may have had them
+    // read already, and what follows the pattern reads them from the row
     child_iter->assign_nulls();
-    for (auto& scan : endpoint_scans) {
-        scan.assign_nulls();
-    }
-    for (auto& scan : prop_scans) {
-        scan.assign_nulls();
-    }
 }
 
 void PathFilter::assign_empty()
