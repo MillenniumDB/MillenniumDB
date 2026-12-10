@@ -1,0 +1,2 @@
+MATCH p = ANY SHORTEST (a {name:"s"}) (-[:A]-> (-[:B]->)+) (b)
+RETURN b.name, p

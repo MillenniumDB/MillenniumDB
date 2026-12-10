@@ -31,7 +31,7 @@ public:
 
     void print(std::ostream& os, int indent, bool stats) override;
 
-    // for PatternSearch, which runs the body itself. Plain: without a restrictor
+    // for PatternAutomaton: PatternSearch runs the body itself. Plain: without a restrictor
     bool is_plain() const
     {
         return !restricted;

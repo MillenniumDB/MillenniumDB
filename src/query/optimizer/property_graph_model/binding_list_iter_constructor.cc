@@ -508,7 +508,8 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
         }
         const bool start_by_start = PathsPerPair::lists_start_by_start(*tmp_path);
         if (search) {
-            tmp_path = std::make_unique<PatternSearch>(std::move(tmp_path), shortest);
+            auto [source, automaton] = PatternAutomaton::from_tree(std::move(tmp_path));
+            tmp_path = std::make_unique<PatternSearch>(std::move(source), std::move(automaton), shortest);
         }
 
         auto path_to_binding = std::make_unique<PathToBinding>(

@@ -26,7 +26,7 @@ public:
         return *left;
     }
 
-    // hands both sides over to PatternSearch, which runs them itself
+    // hands both sides over to PatternAutomaton: PatternSearch runs them itself
     std::pair<std::unique_ptr<PathBindingIter>, std::unique_ptr<PathBindingIter>> release()
     {
         return { std::move(left), std::move(right) };
