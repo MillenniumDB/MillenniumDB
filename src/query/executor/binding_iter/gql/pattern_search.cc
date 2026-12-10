@@ -96,11 +96,16 @@ void PatternSearch::load_starts()
 
 void PatternSearch::clear_search()
 {
+    if (states.size() * 64 < seen.bucket_count()) {
+        for (const auto& state : states) {
+            seen.erase(key_of(state.position, state.element, state.count));
+        }
+    } else {
+        seen.clear();
+    }
     states.clear();
     fifo.clear();
     by_length = {};
-    best.clear();
-    waiting.clear();
 }
 
 void PatternSearch::push_start(PathBinding&& path)
@@ -159,50 +164,35 @@ PatternSearch::Key PatternSearch::key_of(uint32_t position, const PathElement& e
 // not rule out a longer one. From the lower bound on, the state with fewer iterations can do all
 // that one with more can: with an upper bound it has more iterations left, without one the count
 // does not matter.
-bool PatternSearch::dominated(uint32_t position, const PathElement& element, uint64_t count) const
+PatternSearch::Seen& PatternSearch::seen_of(const State& state)
 {
-    auto it = best.find(key_of(position, element, count));
-    return it != best.end() && it->second <= rank_of(position, count);
-}
-
-void PatternSearch::record(uint32_t position, const PathElement& element, uint64_t count)
-{
-    const uint64_t rank = rank_of(position, count);
-    auto [it, inserted] = best.try_emplace(key_of(position, element, count), rank);
-    if (!inserted && rank < it->second) {
-        it->second = rank;
-    }
+    return seen[key_of(state.position, state.element, state.count)];
 }
 
 void PatternSearch::push(State&& state)
 {
     // ANY: a state is settled when it is first reached. ANY SHORTEST: when it is taken from the
     // queue, as a shorter path may still reach it
-    if (dominated(state.position, state.element, state.count)) {
+    const uint64_t rank = rank_of(state.position, state.count);
+    Seen& entry = seen_of(state);
+    if (entry.settled <= rank) {
         return;
     }
     if (!shortest) {
-        record(state.position, state.element, state.count);
+        entry.settled = rank;
     } else {
         // A path that waits with no more edges and no higher count will do all that this one
         // can, and no later: without this a busy node would queue a state for every pair of its
         // edges. Only the shortest waiting path is remembered, so some states are still queued
         // twice, and left out when they are taken
-        const uint64_t rank = rank_of(state.position, state.count);
-        auto [it, inserted] = waiting.try_emplace(
-            key_of(state.position, state.element, state.count),
-            state.length,
-            rank
-        );
-        if (!inserted) {
-            auto& [length, count] = it->second;
-            if (length <= state.length && count <= rank) {
-                return;
-            }
-            if (state.length < length || (state.length == length && rank < count)) {
-                length = state.length;
-                count = rank;
-            }
+        if (entry.waiting_length <= state.length && entry.waiting_count <= rank) {
+            return;
+        }
+        if (state.length < entry.waiting_length
+            || (state.length == entry.waiting_length && rank < entry.waiting_count))
+        {
+            entry.waiting_length = state.length;
+            entry.waiting_count = rank;
         }
     }
     const auto index = static_cast<uint32_t>(states.size());
@@ -231,10 +221,12 @@ bool PatternSearch::pop(uint32_t& index)
         index = by_length.top().second;
         by_length.pop();
         const State& state = states[index];
-        if (dominated(state.position, state.element, state.count)) {
+        const uint64_t rank = rank_of(state.position, state.count);
+        Seen& entry = seen_of(state);
+        if (entry.settled <= rank) {
             continue;
         }
-        record(state.position, state.element, state.count);
+        entry.settled = rank;
         return true;
     }
     return false;
@@ -292,11 +284,14 @@ void PatternSearch::expand(uint32_t index)
 std::unique_ptr<PathBinding> PatternSearch::build(uint32_t index) const
 {
     std::vector<uint32_t> chain;
+    size_t size = 0;
     for (uint32_t i = index; i != NONE; i = states[i].parent) {
         chain.push_back(i);
+        size += states[i].piece.elements.size();
     }
-    auto path = std::make_unique<PathBinding>(states[chain.back()].piece);
-    for (auto it = chain.rbegin() + 1; it != chain.rend(); ++it) {
+    auto path = std::make_unique<PathBinding>();
+    path->elements.reserve(size);
+    for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
         path->concat(states[*it].piece);
     }
     return path;
