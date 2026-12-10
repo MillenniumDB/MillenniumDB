@@ -14,9 +14,9 @@
 #include "query/executor/binding_iter/gql/check_repeated_variable.h"
 #include "query/executor/binding_iter/gql/extend_right.h"
 #include "query/executor/binding_iter/gql/linear_pattern_path.h"
-#include "query/executor/binding_iter/gql/one_path_per_pair.h"
 #include "query/executor/binding_iter/gql/path_filter.h"
 #include "query/executor/binding_iter/gql/path_to_binding.h"
+#include "query/executor/binding_iter/gql/paths_per_pair.h"
 #include "query/executor/binding_iter/gql/pattern_search.h"
 #include "query/executor/binding_iter/gql/repetition.h"
 #include "query/executor/binding_iter/gql/union_path.h"
@@ -455,17 +455,18 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
                              || mode.restrictor == PathMode::SIMPLE;
 
         // ALL, which is the default, wants every path that keeps the restrictor, and every walk
-        // when there is none. With a restrictor, one path for each pair is one of those paths, so
-        // they are listed too. The other selectors go on from an element only the first time it
-        // is reached
+        // when there is none. With a restrictor, what any other selector keeps of a pair is some
+        // of those paths, so they are listed too. Without one, the selectors but ANY, ANY SHORTEST
+        // and SHORTEST 1 go on from an element only the first time it is reached
         restrictor = PathMode::DEFAULT;
         if (mode.selector == PathMode::ALL) {
             restrictor = mode.restrictor == PathMode::DEFAULT ? PathMode::WALK : mode.restrictor;
-        } else if (one_per_pair && restricted) {
+        } else if (restricted) {
             restrictor = mode.restrictor;
         }
+        const bool per_pair = mode.selects_per_pair();
 
-        one_per_pair_selector = one_per_pair;
+        one_per_pair_selector = per_pair;
         search_by_state = true;
         has_quantifier = false;
         first_linear_pattern = true;
@@ -505,7 +506,7 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
                 }
             }
         }
-        const bool start_by_start = OnePathPerPair::lists_start_by_start(*tmp_path);
+        const bool start_by_start = PathsPerPair::lists_start_by_start(*tmp_path);
         if (search) {
             tmp_path = std::make_unique<PatternSearch>(std::move(tmp_path), shortest);
         }
@@ -520,17 +521,17 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
         const PathToBinding* paths = path_to_binding.get();
         tmp_iter = std::move(path_to_binding);
 
-        if (one_per_pair && !search) {
+        if (per_pair && !search) {
             if (conditions != nullptr) {
                 // after the conditions over the pattern: see visit(OpWhere)
                 pattern_paths = paths;
-                pattern_shortest = shortest;
+                pattern_mode = mode;
                 pattern_start_by_start = start_by_start;
             } else {
-                tmp_iter = std::make_unique<OnePathPerPair>(
+                tmp_iter = std::make_unique<PathsPerPair>(
                     std::move(tmp_iter),
                     *paths,
-                    shortest,
+                    PathsPerPair::Selection::of(mode),
                     start_by_start
                 );
             }
@@ -639,12 +640,12 @@ void PathBindingIterConstructor::visit(OpWhere& op_filter)
     );
 
     if (over_pattern && pattern_paths != nullptr) {
-        // ANY or ANY SHORTEST over paths that the iterators list: for each pair, one of the rows
+        // a selector over paths that the iterators list: for each pair, what it keeps of the rows
         // that the conditions keep
-        tmp_iter = std::make_unique<OnePathPerPair>(
+        tmp_iter = std::make_unique<PathsPerPair>(
             std::move(tmp_iter),
             *std::exchange(pattern_paths, nullptr),
-            pattern_shortest,
+            PathsPerPair::Selection::of(pattern_mode),
             pattern_start_by_start
         );
     }
@@ -827,10 +828,10 @@ void PathBindingIterConstructor::visit(OpLinearPattern& op_linear_pattern)
         first_plan = 0;
     }
 
-    // One path for each pair is found one start node at a time when the first linear pattern of
+    // The paths of each pair are found one start node at a time when the first linear pattern of
     // the path is split at its first node: the node is the first fragment, and the rest of the
     // pattern is a step from it. PatternSearch then searches from one start at a time, and
-    // OnePathPerPair keeps the pairs of one start at a time. Only when the scan of the whole
+    // PathsPerPair keeps the pairs of one start at a time. Only when the scan of the whole
     // pattern starts at that node anyway. When it starts elsewhere, at a condition further on,
     // the pattern is cheaper read whole, and the pairs of all starts are then kept together
     linear_pattern_split_at.reset();

@@ -1,0 +1,3 @@
+MATCH ALL SHORTEST ACYCLIC (a {name:"s"})-[]->(m) (-[]->)* (b)
+WHERE m.name = "a1"
+RETURN b.name
