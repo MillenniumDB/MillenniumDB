@@ -84,7 +84,16 @@ void CheckVarExistence::visit(GQL::OpReturn& op_return)
     }
     check_expr_variables(expr_variables);
 
-    if (!group_vars.empty()) {
+    // An aggregate without a GROUP BY makes all the rows one group, where no variable is grouped
+    bool aggregates = false;
+    for (auto& item : op_return.return_items) {
+        if (item.expr->has_aggregation()) {
+            aggregates = true;
+            break;
+        }
+    }
+
+    if (!group_vars.empty() || aggregates) {
         CheckGroupVars check_group_vars(group_vars);
         for (auto& item : op_return.return_items) {
             if (!item.alias.has_value() || (item.alias.has_value() && !group_vars.count(*item.alias))) {
