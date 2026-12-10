@@ -93,6 +93,9 @@ private:
     std::set<VarId> vars_of_linear_patterns;
     std::optional<VarId> first_var_of_path; // on the first element of the path
     std::optional<VarId> last_var_of_path; // on the last one, outside quantifiers and unions
+    // what the conditions left inside the pattern read outside quantifiers and union branches
+    std::set<ExprProperty> properties_read_by_filters;
+    std::set<VarId> endpoints_read_by_filters;
     // the conditions over the pattern, which ExtractExprs did not leave inside it, if there are any
     const std::vector<std::unique_ptr<Expr>>* where_over_pattern = nullptr;
     // what that WHERE has to put after its filter: the rows of each pair, from this PathToBinding

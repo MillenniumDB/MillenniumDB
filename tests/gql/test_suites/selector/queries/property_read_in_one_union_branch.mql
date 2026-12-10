@@ -1,0 +1,2 @@
+MATCH (a {name:"s"}) ( -[:A]->(x WHERE x.v > 1) | -[:A]->(x) )
+RETURN x.name, x.v

@@ -67,9 +67,14 @@ std::set<VarId> vars_read(Expr& expr)
     return vars;
 }
 
-// A WHERE inside a path pattern, as a filter of the paths of its part
-std::unique_ptr<PathBindingIter>
-    path_filter(std::unique_ptr<PathBindingIter> path, const std::vector<Expr*>& exprs)
+// A WHERE inside a path pattern, as a filter of the paths of its part. It writes the properties and
+// ends it reads into the row; they are added to properties_read and endpoints_read, if given
+std::unique_ptr<PathBindingIter> path_filter(
+    std::unique_ptr<PathBindingIter> path,
+    const std::vector<Expr*>& exprs,
+    std::set<ExprProperty>* properties_read,
+    std::set<VarId>* endpoints_read
+)
 {
     if (exprs.empty()) {
         return path;
@@ -84,6 +89,10 @@ std::unique_ptr<PathBindingIter>
     for (auto expr : exprs) {
         expr->accept_visitor(expr_to_binding_expr);
         path_exprs.push_back(std::move(expr_to_binding_expr.tmp));
+    }
+    if (properties_read != nullptr) {
+        properties_read->insert(properties.begin(), properties.end());
+        endpoints_read->insert(endpoints.begin(), endpoints.end());
     }
 
     return std::make_unique<PathFilter>(
@@ -475,6 +484,8 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
         vars_of_linear_patterns.clear();
         first_var_of_path.reset();
         last_var_of_path.reset();
+        properties_read_by_filters.clear();
+        endpoints_read_by_filters.clear();
         const auto* conditions = std::exchange(where_over_pattern, nullptr);
 
         op_graph_pattern.op->accept_visitor(*this);
@@ -521,6 +532,16 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
         );
         const PathToBinding* paths = path_to_binding.get();
         tmp_iter = std::move(path_to_binding);
+        if (!search) {
+            // what the filters of a path read is in its row, so what follows reads it there; not
+            // after the search, which runs them on other paths before it returns one
+            for (auto& property : properties_read_by_filters) {
+                used_properties[property] = true;
+            }
+            for (auto edge : endpoints_read_by_filters) {
+                used_endpoints[edge] = true;
+            }
+        }
 
         if (per_pair && !search) {
             if (conditions != nullptr) {
@@ -601,11 +622,16 @@ void PathBindingIterConstructor::visit(OpWhere& op_filter)
         for (auto& expr : op_filter.exprs) {
             exprs.push_back(expr.get());
         }
+        // inside a quantifier or a union branch, a row may hold what it read of another path
+        const bool every_path = quantifier_or_union_depth == 0;
+        auto* properties = every_path ? &properties_read_by_filters : nullptr;
+        auto* endpoints = every_path ? &endpoints_read_by_filters : nullptr;
+
         auto* split = dynamic_cast<OpLinearPattern*>(op_filter.op.get()) != nullptr && linear_pattern_split_at
                         ? dynamic_cast<ExtendRight*>(tmp_path.get())
                         : nullptr;
         if (split == nullptr) {
-            tmp_path = path_filter(std::move(tmp_path), exprs);
+            tmp_path = path_filter(std::move(tmp_path), exprs, properties, endpoints);
             return;
         }
         // The linear pattern was split at its first node (see visit(OpLinearPattern)). A condition
@@ -618,8 +644,8 @@ void PathBindingIterConstructor::visit(OpWhere& op_filter)
         }
         auto [first_node, rest] = split->release();
         tmp_path = std::make_unique<ExtendRight>(
-            path_filter(std::move(first_node), on_first_node),
-            path_filter(std::move(rest), on_rest)
+            path_filter(std::move(first_node), on_first_node, properties, endpoints),
+            path_filter(std::move(rest), on_rest, properties, endpoints)
         );
         return;
     }
