@@ -155,6 +155,17 @@ void PathBindingIterConstructor::visit(OpReturn& op_return)
             }
         }
     }
+    // the aggregates of the ORDER BY are computed with those of the RETURN, or not at all; where
+    // the RETURN does not group, they are refused
+    if (auto* order_by = dynamic_cast<OpOrderBy*>(op_return.op_order_by.get())) {
+        for (auto& item : order_by->items) {
+            if (item->has_aggregation()) {
+                ExprToBindingExpr expr_to_binding_expr(this, {}, true);
+                expr_to_binding_expr.aggregates_allowed = true;
+                item->accept_visitor(expr_to_binding_expr);
+            }
+        }
+    }
 
     tmp_iter = get_pending_properties(std::move(tmp_iter));
 
@@ -257,13 +268,6 @@ void PathBindingIterConstructor::visit(OpFilter& op_filter)
 
 void PathBindingIterConstructor::visit(OpOrderBy& op_order_by)
 {
-    for (const auto& item : op_order_by.items) {
-        if (item->has_aggregation()) {
-            grouping = true;
-            break;
-        }
-    }
-
     if (!op_order_by.items.empty()) {
         handle_order_by(op_order_by.items, op_order_by.ascending_order, op_order_by.null_order);
         if (op_order_by.offset != Op::DEFAULT_OFFSET || op_order_by.limit != Op::DEFAULT_LIMIT) {
