@@ -1,5 +1,7 @@
 #include "extract_exprs.h"
 
+#include "query/parser/expr/gql/expr_and.h"
+
 namespace GQL {
 
 void ExtractExprs::visit(OpQueryStatements& op_statements)
@@ -94,10 +96,79 @@ std::set<VarId> elements_read(const Op& op, const Expr& expr)
     return read;
 }
 
+// The node a pattern starts with, unless it is inside a quantifier, a union or a parenthesized part
+const OpNode* first_node(const OpGraphPattern& graph_pattern)
+{
+    // the body is under the conditions written in its nodes and edges, if it has any
+    const Op* body = graph_pattern.op.get();
+    if (auto where = dynamic_cast<const OpWhere*>(body)) {
+        body = where->op.get();
+    }
+    auto basic_graph_pattern = dynamic_cast<const OpBasicGraphPattern*>(body);
+    if (basic_graph_pattern == nullptr || basic_graph_pattern->patterns.empty()) {
+        return nullptr;
+    }
+    auto linear_pattern = dynamic_cast<const OpLinearPattern*>(basic_graph_pattern->patterns.front().get());
+    if (linear_pattern == nullptr || linear_pattern->patterns.empty()) {
+        return nullptr;
+    }
+    return dynamic_cast<const OpNode*>(linear_pattern->patterns.front().get());
+}
+
+// What remains of expr once each condition of its conjunction that reads only the first node of a
+// pattern that keeps some paths of each pair has gone into that pattern, as if written in the node
+std::unique_ptr<Expr> move_to_first_nodes(std::unique_ptr<Expr> expr, OpGraphPatternList& pattern_list)
+{
+    if (auto conjunction = dynamic_cast<ExprAnd*>(expr.get())) {
+        std::vector<std::unique_ptr<Expr>> remains;
+        for (auto& condition : conjunction->exprs) {
+            if (auto rest = move_to_first_nodes(std::move(condition), pattern_list)) {
+                remains.push_back(std::move(rest));
+            }
+        }
+        if (remains.size() > 1) {
+            return std::make_unique<ExprAnd>(std::move(remains));
+        }
+        return remains.empty() ? nullptr : std::move(remains[0]);
+    }
+    for (auto& pattern : pattern_list.patterns) {
+        auto graph_pattern = dynamic_cast<OpGraphPattern*>(pattern.get());
+        if (graph_pattern == nullptr || !graph_pattern->mode.selects_per_pair()) {
+            continue;
+        }
+        auto node = first_node(*graph_pattern);
+        if (node == nullptr || elements_read(*graph_pattern, *expr) != std::set<VarId> { node->id }) {
+            continue;
+        }
+        // the parser puts the condition of a node in the WHERE over the body of the pattern
+        if (auto where = dynamic_cast<OpWhere*>(graph_pattern->op.get())) {
+            where->exprs.push_back(std::move(expr));
+        } else {
+            std::vector<std::unique_ptr<Expr>> exprs;
+            exprs.push_back(std::move(expr));
+            graph_pattern->op = std::make_unique<OpWhere>(std::move(graph_pattern->op), std::move(exprs));
+        }
+        return nullptr;
+    }
+    return expr;
+}
+
 } // namespace
 
 void ExtractExprs::visit(OpWhere& op_filter)
 {
+    // A condition of the WHERE of a MATCH on the first node of a pattern that keeps some paths of
+    // each pair holds for every path of a pair or for none. In the node, it limits the starts
+    if (auto pattern_list = dynamic_cast<OpGraphPatternList*>(op_filter.op.get())) {
+        std::vector<std::unique_ptr<Expr>> exprs;
+        for (auto& expr : op_filter.exprs) {
+            if (auto rest = move_to_first_nodes(std::move(expr), *pattern_list)) {
+                exprs.push_back(std::move(rest));
+            }
+        }
+        op_filter.exprs = std::move(exprs);
+    }
+
     op_filter.op->accept_visitor(*this);
 
     // A WHERE inside a quantifier or a union branch is evaluated there: per iteration or branch

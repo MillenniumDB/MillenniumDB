@@ -1,0 +1,3 @@
+MATCH ANY SHORTEST (a)-[]->(m) (-[]->)* (b)
+WHERE a.v < 2 AND m.v <> a.v AND b.name <> "r"
+RETURN a.name, b.name
