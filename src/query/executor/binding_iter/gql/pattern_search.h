@@ -101,6 +101,12 @@ private:
     // ANY SHORTEST: in the order of their edges, and of arrival among paths of one length
     using Queued = std::pair<uint64_t, uint32_t>;
     std::priority_queue<Queued, std::vector<Queued>, std::greater<>> by_length;
+    // Where paths meet, the paths that arrive are merged in a state: where transitions meet, at the
+    // end of a union and the head of a loop, and at the end of a loop that one element can leave
+    // with several counts. Elsewhere an empty transition is gone through at once, and these are
+    // the positions that one expansion goes through so, with their counts
+    std::vector<bool> meets = meeting_positions(automaton);
+    std::vector<std::pair<uint32_t, uint64_t>> through;
     // For each state: the least count with which it was settled, and under ANY SHORTEST the
     // shortest path that waits in the queue, as (edges, count). One flat table, so that a push and
     // a pop look a state up once and no state allocates
@@ -131,6 +137,7 @@ private:
 
     void push(State&& state);
     bool pop(uint32_t& index);
+    static std::vector<bool> meeting_positions(const PatternAutomaton& automaton);
     void expand(uint32_t index);
     std::unique_ptr<PathBinding> build(uint32_t index) const;
 };

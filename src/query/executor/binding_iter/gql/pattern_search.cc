@@ -232,51 +232,83 @@ bool PatternSearch::pop(uint32_t& index)
     return false;
 }
 
+std::vector<bool> PatternSearch::meeting_positions(const PatternAutomaton& automaton)
+{
+    std::vector<uint32_t> arrivals(automaton.transitions.size(), 0);
+    for (const auto& transitions : automaton.transitions) {
+        for (const auto& transition : transitions) {
+            arrivals[transition.to]++;
+            // Between the bounds of a loop an element keeps a state for each lower count that
+            // arrives later, and each of them leaves the loop: they meet at its end
+            if (transition.exits >= 0) {
+                const auto& loop = automaton.loops[transition.exits];
+                if (loop.bounded && loop.lower < loop.upper) {
+                    arrivals[transition.to]++;
+                }
+            }
+        }
+    }
+    std::vector<bool> meets;
+    for (const auto count : arrivals) {
+        meets.push_back(count > 1);
+    }
+    return meets;
+}
+
 void PatternSearch::expand(uint32_t index)
 {
     // push may move the states: nothing of this one is read by reference after it
-    const uint32_t position = states[index].position;
-    const uint64_t count = states[index].count;
     const uint64_t length = states[index].length;
     const PathElement element = states[index].element;
     stat_expanded++;
 
-    for (const auto& transition : automaton.transitions[position]) {
-        uint64_t next_count = 0;
-        if (transition.iterates >= 0) {
-            const auto& loop = automaton.loops[transition.iterates];
-            if (loop.bounded && count >= loop.upper) {
+    // An empty transition is gone through at once, with no state of its own: the element and the
+    // length do not change on it. Where paths meet, and at the end, it still reaches a state
+    through.clear();
+    through.push_back({ states[index].position, states[index].count });
+    for (size_t i = 0; i < through.size(); i++) {
+        const auto [position, count] = through[i];
+        for (const auto& transition : automaton.transitions[position]) {
+            uint64_t next_count = 0;
+            if (transition.iterates >= 0) {
+                const auto& loop = automaton.loops[transition.iterates];
+                if (loop.bounded && count >= loop.upper) {
+                    continue;
+                }
+                next_count = loop.bounded ? count + 1 : std::min(count + 1, loop.lower);
+            } else if (transition.exits >= 0 && count < automaton.loops[transition.exits].lower) {
                 continue;
             }
-            next_count = loop.bounded ? count + 1 : std::min(count + 1, loop.lower);
-        } else if (transition.exits >= 0 && count < automaton.loops[transition.exits].lower) {
-            continue;
-        }
 
-        if (transition.step < 0) {
-            push({ index, transition.to, next_count, length, element, {} });
-            continue;
-        }
-
-        auto& step = *automaton.steps[transition.step];
-        stat_step_runs++;
-        step.set_left_boundary(element);
-        while (auto piece = step.next()) {
-            stat_pieces++;
-            if (piece->elements.empty()) {
-                push({ index, transition.to, next_count, length, element, {} });
+            if (transition.step < 0) {
+                if (meets[transition.to] || transition.to == automaton.last_position) {
+                    push({ index, transition.to, next_count, length, element, {} });
+                } else {
+                    through.push_back({ transition.to, next_count });
+                }
                 continue;
             }
-            // an edge that the piece shares with the path before it is counted once
-            uint64_t added = 0;
-            for (auto& bound : piece->elements) {
-                added += bound.element.is_edge;
+
+            auto& step = *automaton.steps[transition.step];
+            stat_step_runs++;
+            step.set_left_boundary(element);
+            while (auto piece = step.next()) {
+                stat_pieces++;
+                if (piece->elements.empty()) {
+                    push({ index, transition.to, next_count, length, element, {} });
+                    continue;
+                }
+                // an edge that the piece shares with the path before it is counted once
+                uint64_t added = 0;
+                for (auto& bound : piece->elements) {
+                    added += bound.element.is_edge;
+                }
+                if (element.is_edge && piece->elements.front().element.is_edge) {
+                    added--;
+                }
+                const PathElement end = piece->end_element();
+                push({ index, transition.to, next_count, length + added, end, std::move(*piece) });
             }
-            if (element.is_edge && piece->elements.front().element.is_edge) {
-                added--;
-            }
-            const PathElement end = piece->end_element();
-            push({ index, transition.to, next_count, length + added, end, std::move(*piece) });
         }
     }
 }
