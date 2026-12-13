@@ -1,5 +1,6 @@
 #include "binding_list_iter_constructor.h"
 
+#include <algorithm>
 #include <cassert>
 
 #include "graph_models/gql/comparisons.h"
@@ -12,6 +13,7 @@
 #include "query/executor/binding_iter/filter.h"
 #include "query/executor/binding_iter/gql/assign_properties.h"
 #include "query/executor/binding_iter/gql/check_repeated_variable.h"
+#include "query/executor/binding_iter/gql/distinct_start.h"
 #include "query/executor/binding_iter/gql/extend_right.h"
 #include "query/executor/binding_iter/gql/linear_pattern_path.h"
 #include "query/executor/binding_iter/gql/path_filter.h"
@@ -92,6 +94,59 @@ std::unique_ptr<PathBindingIter>
         std::vector<ExprProperty>(properties.begin(), properties.end()),
         std::vector<VarId>(endpoints.begin(), endpoints.end())
     );
+}
+
+// The part of a linear pattern from its first node to its first element after that node that is
+// bound before the pattern: copies of the plans that bind only variables of that part, the first
+// node's own plans among them. Its scan starts at the cheapest of them that reads a bound element.
+// None where no element after the first node is bound. The variables of a linear pattern come as
+// its first node, then an edge, its direction and its far node for each edge, so a bound edge
+// brings its far node into the part
+struct BoundPart {
+    std::vector<std::unique_ptr<Plan>> plans;
+    size_t first = 0;
+};
+
+BoundPart part_to_bound_element(
+    const std::vector<VarId>& pattern_vars,
+    const std::set<VarId>& outer_vars,
+    const std::vector<std::unique_ptr<Plan>>& plans,
+    const std::set<const Plan*>& reading_plans
+)
+{
+    BoundPart part;
+    size_t end = 1;
+    while (end < pattern_vars.size() && !outer_vars.count(pattern_vars[end])) {
+        end++;
+    }
+    if (end == pattern_vars.size()) {
+        return part;
+    }
+    if (end % 3 == 1) {
+        end = std::min(end + 2, pattern_vars.size() - 1);
+    }
+    const std::set<VarId> part_vars(pattern_vars.begin(), pattern_vars.begin() + end + 1);
+    bool reads = false;
+    for (auto& plan : plans) {
+        const auto vars = plan->get_vars();
+        const bool in_part = std::all_of(vars.begin(), vars.end(), [&](VarId var) {
+            return part_vars.count(var) > 0;
+        });
+        if (vars.empty() || !in_part) {
+            continue;
+        }
+        if (reading_plans.count(plan.get())
+            && (!reads || plan->estimate_cost() < part.plans[part.first]->estimate_cost()))
+        {
+            part.first = part.plans.size();
+            reads = true;
+        }
+        part.plans.push_back(plan->clone());
+    }
+    if (!reads) {
+        part.plans.clear();
+    }
+    return part;
 }
 } // namespace
 
@@ -782,6 +837,9 @@ void PathBindingIterConstructor::visit(OpLinearPattern& op_linear_pattern)
         }
     }
 
+    // the plans that read an element bound before the pattern: their variables shrink
+    std::set<const Plan*> reading_plans;
+
     for (auto& node_id : possible_disjoint_nodes) {
         if (!seen_nodes.count(node_id)) {
             base_plans.push_back(std::make_unique<NodePlan>(node_id));
@@ -789,7 +847,11 @@ void PathBindingIterConstructor::visit(OpLinearPattern& op_linear_pattern)
     }
 
     for (auto& plan : base_plans) {
+        const auto vars_before = plan->get_vars().size();
         plan->set_input_vars(assigned_vars);
+        if (plan->get_vars().size() < vars_before) {
+            reading_plans.insert(plan.get());
+        }
     }
 
     if (!is_first_iter) {
@@ -834,7 +896,11 @@ void PathBindingIterConstructor::visit(OpLinearPattern& op_linear_pattern)
     // pattern is a step from it. PatternSearch then searches from one start at a time, and
     // PathsPerPair keeps the pairs of one start at a time. Only when the scan of the whole
     // pattern starts at that node anyway. When it starts elsewhere, at a condition further on,
-    // the pattern is cheaper read whole, and the pairs of all starts are then kept together
+    // the pattern is cheaper read whole, and the pairs of all starts are then kept together.
+    //
+    // Where an element after the first node is bound before the pattern, the starts are not every
+    // node: they are found from that element, by a scan of the part of the pattern up to it that
+    // starts there, each start once for each row. The rest of the pattern checks that part again
     linear_pattern_split_at.reset();
     if (one_per_pair_selector && first_of_path && linear_pattern_vars.size() > 1 && !starts_with_edge) {
         assert(is_first_iter);
@@ -844,17 +910,43 @@ void PathBindingIterConstructor::visit(OpLinearPattern& op_linear_pattern)
         }
     }
     if (linear_pattern_split_at) {
+        BoundPart part;
+        if (!outer_vars.count(first_var)) {
+            part = part_to_bound_element(linear_pattern_vars, outer_vars, base_plans, reading_plans);
+        }
         std::vector<std::unique_ptr<Plan>> first_node_plans;
         for (auto it = plans_of_first_node.rbegin(); it != plans_of_first_node.rend(); ++it) {
             first_node_plans.push_back(std::move(base_plans[*it]));
             base_plans.erase(base_plans.begin() + *it);
         }
-        if (first_node_plans.empty()) {
-            first_node_plans.push_back(std::make_unique<NodePlan>(first_var));
-            first_node_plans.back()->set_input_vars(outer_vars);
+        std::unique_ptr<BindingIter> starts;
+        if (!part.plans.empty() && !first_node_plans.empty()) {
+            // the first node has conditions of its own: for each row, DistinctStart reads side by
+            // side the first step of the part and that of the scan of those conditions, and takes
+            // the starts from the one that ends first: the part, or that scan, as where nothing
+            // after the first node is bound
+            const auto own_first = GreedyOptimizer::first_plan(first_node_plans);
+            starts = std::make_unique<DistinctStart>(
+                GreedyOptimizer::get_plan(part.plans, part.first)->get_binding_iter(),
+                GreedyOptimizer::get_plan(first_node_plans)->get_binding_iter(),
+                part.plans[part.first]->get_binding_iter(),
+                first_node_plans[own_first]->get_binding_iter(),
+                first_var
+            );
+        } else if (!part.plans.empty()) {
+            starts = std::make_unique<DistinctStart>(
+                GreedyOptimizer::get_plan(part.plans, part.first)->get_binding_iter(),
+                first_var
+            );
+        } else {
+            if (first_node_plans.empty()) {
+                first_node_plans.push_back(std::make_unique<NodePlan>(first_var));
+                first_node_plans.back()->set_input_vars(outer_vars);
+            }
+            starts = GreedyOptimizer::get_plan(first_node_plans)->get_binding_iter();
         }
         auto first_node = std::make_unique<LinearPatternPath>(
-            GreedyOptimizer::get_plan(first_node_plans)->get_binding_iter(),
+            std::move(starts),
             std::vector<VarId> { first_var }
         );
         if (outer_vars.count(first_var)) {
