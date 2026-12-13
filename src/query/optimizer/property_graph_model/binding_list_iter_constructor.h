@@ -91,6 +91,8 @@ private:
     int quantifier_or_union_depth = 0;
     std::set<VarId> vars_before_pattern;
     std::set<VarId> vars_of_linear_patterns;
+    // plans of the labels and properties of last_var_of_path, alone: the nodes that can end a match
+    std::vector<std::unique_ptr<Plan>> last_node_plans;
     std::optional<VarId> first_var_of_path; // on the first element of the path
     std::optional<VarId> last_var_of_path; // on the last one, outside quantifiers and unions
     // the conditions over the pattern, which ExtractExprs did not leave inside it, if there are any

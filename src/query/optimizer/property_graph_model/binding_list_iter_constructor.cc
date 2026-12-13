@@ -509,7 +509,21 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
         const bool start_by_start = PathsPerPair::lists_start_by_start(*tmp_path);
         if (search) {
             auto [source, automaton] = PatternAutomaton::from_tree(std::move(tmp_path));
-            tmp_path = std::make_unique<PatternSearch>(std::move(source), std::move(automaton), shortest);
+            // the nodes that can end a match: the last node if it is bound before the pattern, or
+            // else those that its labels and properties select
+            std::optional<PatternEnds> ends;
+            if (last_var_of_path && vars_before_pattern.count(*last_var_of_path)) {
+                ends = PatternEnds { *last_var_of_path, nullptr };
+            } else if (last_var_of_path && !last_node_plans.empty()) {
+                auto scan = GreedyOptimizer::get_plan(last_node_plans)->get_binding_iter();
+                ends = PatternEnds { *last_var_of_path, std::move(scan) };
+            }
+            tmp_path = std::make_unique<PatternSearch>(
+                std::move(source),
+                std::move(automaton),
+                shortest,
+                std::move(ends)
+            );
         }
 
         auto path_to_binding = std::make_unique<PathToBinding>(
@@ -748,11 +762,15 @@ void PathBindingIterConstructor::visit(OpLinearPattern& op_linear_pattern)
         }
     }
 
-    // the plans of the first node alone: its properties and labels
+    // the plans of the first node alone, its properties and labels, and of last_var_of_path
     std::vector<size_t> plans_of_first_node;
+    std::vector<size_t> plans_of_last_node;
     auto note_plan_of = [&](VarId node) {
         if (node == linear_pattern_vars.front()) {
             plans_of_first_node.push_back(base_plans.size());
+        }
+        if (last_var_of_path && node == *last_var_of_path) {
+            plans_of_last_node.push_back(base_plans.size());
         }
     };
 
@@ -786,6 +804,12 @@ void PathBindingIterConstructor::visit(OpLinearPattern& op_linear_pattern)
         if (!seen_nodes.count(node_id)) {
             base_plans.push_back(std::make_unique<NodePlan>(node_id));
         }
+    }
+
+    // copied before their variables become inputs: they scan for the last node alone
+    last_node_plans.clear();
+    for (auto i : plans_of_last_node) {
+        last_node_plans.push_back(base_plans[i]->clone());
     }
 
     for (auto& plan : base_plans) {
