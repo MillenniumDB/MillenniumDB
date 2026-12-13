@@ -12,7 +12,15 @@ namespace GQL {
 
 namespace {
 constexpr uint64_t ALL_ROWS = std::numeric_limits<uint64_t>::max();
+
+// The tables of pairs are emptied for each start. Their clear() takes the time of all the buckets,
+// as many as the largest start needed; erasing the pairs takes the time of the pairs
+template<typename Table>
+void erase_all(Table& table)
+{
+    table.erase(table.begin(), table.end());
 }
+} // namespace
 
 size_t PathsPerPair::Kept::shorter(uint64_t edges) const
 {
@@ -82,8 +90,8 @@ void PathsPerPair::_reset()
 void PathsPerPair::clear()
 {
     start.reset();
-    returned.clear();
-    rows_of.clear();
+    erase_all(returned);
+    erase_all(rows_of);
     kept.clear();
     next_pair = 0;
     next_group = 0;
@@ -147,7 +155,7 @@ void PathsPerPair::keep(Row&& row)
 bool PathsPerPair::load()
 {
     static const Kept none;
-    rows_of.clear();
+    erase_all(rows_of);
     kept.clear();
     next_pair = 0;
     next_group = 0;
@@ -194,7 +202,7 @@ bool PathsPerPair::_next()
             const auto& ends = paths.ends();
             if (start_by_start && !(start && *start == ends.first)) {
                 start = ends.first;
-                returned.clear();
+                erase_all(returned);
             }
             if (++returned[pair_of(ends)] <= selection.paths) {
                 return true;

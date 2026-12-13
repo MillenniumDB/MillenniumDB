@@ -1,0 +1,3 @@
+MATCH (x)-[:B]->(y {name:"e"})
+MATCH ANY TRAIL (a)-[]->(m {name:"a1"}) (-[]->)* (b)
+RETURN x.name, a.name, b.name
