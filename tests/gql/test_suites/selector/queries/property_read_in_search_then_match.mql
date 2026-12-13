@@ -1,0 +1,3 @@
+MATCH ANY SHORTEST (a {name:"s"}) (-[]->)+ (b WHERE b.v > 0)
+MATCH (b)-[]->(c)
+RETURN b.name, b.v, c.name
