@@ -1,0 +1,9 @@
+a.name,m.name,b.name,d.name
+s,a1,a1,a2
+s,a1,a2,r
+s,a1,r,e
+s,a1,e,z
+p,q,q,e
+p,q,e,z
+q,e,e,z
+r,e,e,z
