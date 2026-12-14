@@ -1,0 +1,9 @@
+N0 :Account name:"a"
+N1 :Account name:"b"
+N2 :Account name:"c"
+N3 :Account name:"d"
+N0->N1 :Transfer sent:date("2024-01-02") amount:100 logged:dateTime("2024-01-02T10:30:00Z")
+N1->N2 :Transfer amount:50 sent:date("2024-01-05")
+N2->N3 :Transfer sent:date("2024-02-01") opens:time("09:15:00") stamped:dateTimeStamp("2024-02-01T09:15:00+02:00") amount:20
+N3~N0 :Knows sent:date("2019-07-14")
+N1->N3 :Transfer sent:date("2024-02-30") amount:7

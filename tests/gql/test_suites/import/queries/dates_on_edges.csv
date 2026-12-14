@@ -1,0 +1,6 @@
+src,dst,props
+"a","b","{sent:Date(2024-01-02),amount:100,logged:Datetime(2024-01-02T10:30:00Z)}"
+"a","d","{sent:Date(2019-07-14)}"
+"b","c","{sent:Date(2024-01-05),amount:50}"
+"b","d","{amount:7}"
+"c","d","{sent:Date(2024-02-01),amount:20,opens:Time(09:15:00),stamped:DatetimeStamp(2024-02-01T09:15:00+02:00)}"

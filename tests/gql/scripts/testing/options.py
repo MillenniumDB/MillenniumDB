@@ -53,6 +53,7 @@ TEST_SUITES: list[str] = [
     "filter_statement",
     "order_by_statement",
     "datetime",
+    "import",
     "path_binding",
     "group_by",
     "list_exprs",
