@@ -67,6 +67,23 @@ std::set<VarId> vars_read(Expr& expr)
     return vars;
 }
 
+// What the conditions over a path pattern read, for its route
+PatternRoute::Conditions conditions_read(const std::vector<std::unique_ptr<Expr>>* conditions)
+{
+    PatternRoute::Conditions res;
+    if (conditions != nullptr) {
+        for (auto& expr : *conditions) {
+            if (expr->has_aggregation()) {
+                res.aggregate = true;
+            } else {
+                const auto vars = vars_read(*expr);
+                res.vars.insert(vars.begin(), vars.end());
+            }
+        }
+    }
+    return res;
+}
+
 // A WHERE inside a path pattern, as a filter of the paths of its part. It writes the properties and
 // ends it reads into the row; they are added to properties_read and endpoints_read, if given
 std::unique_ptr<PathBindingIter> path_filter(
@@ -480,17 +497,12 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
         const bool per_pair = mode.selects_per_pair();
 
         one_per_pair_selector = per_pair;
-        search_by_state = true;
-        has_quantifier = false;
-        first_linear_pattern = true;
         quantifier_or_union_depth = 0;
         vars_before_pattern = assigned_vars;
-        vars_of_linear_patterns.clear();
-        first_var_of_path.reset();
-        last_var_of_path.reset();
         properties_read_by_filters.clear();
         endpoints_read_by_filters.clear();
         const auto* conditions = std::exchange(where_over_pattern, nullptr);
+        pattern_route = PatternRoute::of(op_graph_pattern, vars_before_pattern, conditions_read(conditions));
 
         op_graph_pattern.op->accept_visitor(*this);
 
@@ -498,40 +510,20 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
             bound_vars.insert(*op_graph_pattern.path_var_id);
         }
 
-        // With a restrictor, what can follow a path depends on what the path has used, not on
-        // its state. Without a quantifier the iterators list every path, at no more cost.
-        //
-        // A condition over the pattern filters rows. After the search there is one row for each
-        // pair, so it may only read the two ends: of anything else, and of the path, it would see
-        // one of many
-        bool search = one_per_pair && !restricted && has_quantifier && search_by_state;
+        const bool search = pattern_route.search;
         one_per_pair_selector = false;
-        if (search && conditions != nullptr) {
-            for (auto& expr : *conditions) {
-                if (expr->has_aggregation()) {
-                    search = false;
-                    break;
-                }
-                for (auto var : vars_read(*expr)) {
-                    const bool end = (first_var_of_path && *first_var_of_path == var)
-                                  || (last_var_of_path && *last_var_of_path == var);
-                    if ((vars_of_linear_patterns.count(var) && !end) || var == op_graph_pattern.path_var_id) {
-                        search = false;
-                    }
-                }
-            }
-        }
         const bool start_by_start = PathsPerPair::lists_start_by_start(*tmp_path);
         if (search) {
             auto [source, automaton] = PatternAutomaton::from_tree(std::move(tmp_path));
             // the nodes that can end a match: the last node if it is bound before the pattern, or
             // else those that its labels and properties select
             std::optional<PatternEnds> ends;
-            if (last_var_of_path && vars_before_pattern.count(*last_var_of_path)) {
-                ends = PatternEnds { *last_var_of_path, nullptr };
-            } else if (last_var_of_path && !last_node_plans.empty()) {
+            const auto& last_var = pattern_route.last_var;
+            if (last_var && vars_before_pattern.count(*last_var)) {
+                ends = PatternEnds { *last_var, nullptr };
+            } else if (last_var && !last_node_plans.empty()) {
                 auto scan = GreedyOptimizer::get_plan(last_node_plans)->get_binding_iter();
-                ends = PatternEnds { *last_var_of_path, std::move(scan) };
+                ends = PatternEnds { *last_var, std::move(scan) };
             }
             tmp_path = std::make_unique<PatternSearch>(
                 std::move(source),
@@ -593,20 +585,13 @@ void PathBindingIterConstructor::visit(OpPathUnion& op_union)
     std::set<VarId> previous_graph_pattern_vars = graph_pattern_vars;
     std::set<VarId> union_graph_pattern_vars = graph_pattern_vars;
     std::set<VarId> union_assigned_vars = assigned_vars;
-    // the same for PatternSearch: a variable in two branches is not in two steps of a path
-    const std::set<VarId> previous_vars_of_linear_patterns = vars_of_linear_patterns;
-    std::set<VarId> union_vars_of_linear_patterns = vars_of_linear_patterns;
-    const bool previous_first_linear_pattern = first_linear_pattern;
 
     for (auto& pattern : op_union.op_list) {
         is_first_iter = previous_is_first_iter;
         graph_pattern_vars = previous_graph_pattern_vars;
-        vars_of_linear_patterns = previous_vars_of_linear_patterns;
-        first_linear_pattern = previous_first_linear_pattern;
         quantifier_or_union_depth++;
         pattern->accept_visitor(*this);
         quantifier_or_union_depth--;
-        union_vars_of_linear_patterns.insert(vars_of_linear_patterns.begin(), vars_of_linear_patterns.end());
         iters.push_back(std::move(tmp_path));
 
         union_graph_pattern_vars.insert(graph_pattern_vars.begin(), graph_pattern_vars.end());
@@ -616,8 +601,6 @@ void PathBindingIterConstructor::visit(OpPathUnion& op_union)
     // what follows the union sees the variables of all its branches
     graph_pattern_vars = std::move(union_graph_pattern_vars);
     assigned_vars = std::move(union_assigned_vars);
-    vars_of_linear_patterns = std::move(union_vars_of_linear_patterns);
-    first_linear_pattern = false;
 
     tmp_path = std::make_unique<UnionPath>(std::move(iters));
     union_or_quantifier = true;
@@ -699,7 +682,6 @@ void PathBindingIterConstructor::visit(OpWhere& op_filter)
 void PathBindingIterConstructor::visit(OpRepetition& op_repetition)
 {
     union_or_quantifier = false;
-    has_quantifier = true;
     if (is_first_iter) {
         is_first_iter = false;
         quantifier_or_union_depth++;
@@ -768,38 +750,16 @@ void PathBindingIterConstructor::visit(OpLinearPattern& op_linear_pattern)
         pattern->accept_visitor(*this);
     }
 
-    // for PatternSearch
-    const bool first_of_path = first_linear_pattern && quantifier_or_union_depth == 0;
-    first_linear_pattern = false;
-    // a variable twice in one linear pattern is a join inside its scan, which is one step
-    for (auto var : std::set<VarId>(linear_pattern_vars.begin(), linear_pattern_vars.end())) {
-        // a variable bound before the pattern has one value in every state of the search; any
-        // other variable that occurs again is a join through the row
-        if (!vars_before_pattern.count(var) && !vars_of_linear_patterns.insert(var).second) {
-            search_by_state = false;
-        }
-    }
-    {
-        const auto size = linear_pattern_vars.size();
-        const bool edge_first = size >= 2 && linear_pattern_off_path_vars.count(linear_pattern_vars.front());
-        const bool edge_last = size >= 3 && linear_pattern_off_path_vars.count(linear_pattern_vars.back());
-        if (first_of_path) {
-            first_var_of_path = linear_pattern_vars[edge_first ? 1 : 0];
-        }
-        last_var_of_path.reset();
-        if (quantifier_or_union_depth == 0) {
-            last_var_of_path = linear_pattern_vars[edge_last ? size - 3 : size - 1];
-        }
-    }
+    const bool first_of_path = &op_linear_pattern == pattern_route.first_linear_pattern;
 
-    // the plans of the first node alone, its properties and labels, and of last_var_of_path
+    // the plans of the first node alone, its properties and labels, and of the path's last variable
     std::vector<size_t> plans_of_first_node;
     std::vector<size_t> plans_of_last_node;
     auto note_plan_of = [&](VarId node) {
         if (node == linear_pattern_vars.front()) {
             plans_of_first_node.push_back(base_plans.size());
         }
-        if (last_var_of_path && node == *last_var_of_path) {
+        if (pattern_route.last_var && node == *pattern_route.last_var) {
             plans_of_last_node.push_back(base_plans.size());
         }
     };

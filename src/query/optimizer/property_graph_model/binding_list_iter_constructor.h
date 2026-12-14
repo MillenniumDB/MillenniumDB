@@ -8,6 +8,7 @@
 #include "query/executor/binding_iter/gql/path_to_binding.h"
 #include "query/optimizer/plan/plan.h"
 #include "query/optimizer/property_graph_model/expr_read_collector.h"
+#include "query/optimizer/property_graph_model/pattern_route.h"
 #include "query/parser/expr/gql/expr.h"
 #include "query/parser/expr/gql/expr_property.h"
 #include "query/parser/op/gql/graph_pattern/path_mode.h"
@@ -77,24 +78,17 @@ private:
     bool union_or_quantifier = false;
 
     // ANY, ANY SHORTEST and SHORTEST 1 return one path for each first and last element of the path.
-    // PatternSearch finds them when the path pattern being built has a quantifier and can be
-    // searched by state: no TRAIL, ACYCLIC or SIMPLE, no variable that the pattern binds in two of
-    // its linear patterns, since the later one would read it from the row, and no condition over
-    // the pattern that reads more of the path than its two ends. The iterators list the paths of
-    // any other pattern, and PathsPerPair keeps one for each pair, after the conditions over the
-    // pattern. Without a quantifier they list every path, so nothing is to be searched. Under a
-    // restrictor the other selectors but ALL are kept for each pair by PathsPerPair too
+    // PatternSearch finds them where PatternRoute says so. The iterators list the paths of any
+    // other pattern, and PathsPerPair keeps one for each pair, after the conditions over the
+    // pattern. Under a restrictor the other selectors but ALL are kept for each pair by
+    // PathsPerPair too
     bool one_per_pair_selector = false; // the path pattern being built selects for each pair
-    bool search_by_state = true;
-    bool has_quantifier = false;
-    bool first_linear_pattern = true;
+    PatternRoute pattern_route; // of the path pattern being built
     int quantifier_or_union_depth = 0;
     std::set<VarId> vars_before_pattern;
-    std::set<VarId> vars_of_linear_patterns;
-    // plans of the labels and properties of last_var_of_path, alone: the nodes that can end a match
+    // plans of the labels and properties of pattern_route.last_var, alone: the nodes that can end a
+    // match
     std::vector<std::unique_ptr<Plan>> last_node_plans;
-    std::optional<VarId> first_var_of_path; // on the first element of the path
-    std::optional<VarId> last_var_of_path; // on the last one, outside quantifiers and unions
     // what the conditions left inside the pattern read outside quantifiers and union branches
     std::set<ExprProperty> properties_read_by_filters;
     std::set<VarId> endpoints_read_by_filters;
