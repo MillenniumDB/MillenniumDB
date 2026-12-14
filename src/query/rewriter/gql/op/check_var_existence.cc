@@ -100,6 +100,23 @@ void CheckVarExistence::visit(GQL::OpReturn& op_return)
                 item.expr->accept_visitor(check_group_vars);
             }
         }
+
+        // The ORDER BY of the RETURN sorts its groups. Outside an aggregate it reads what an item
+        // may and the aliases of the RETURN; an aggregate in it may not read an aggregate of the RETURN
+        if (auto order_by = dynamic_cast<OpOrderBy*>(op_return.op_order_by.get())) {
+            std::set<VarId> group_vars_and_aliases = group_vars;
+            group_vars_and_aliases.insert(op_return_vars.begin(), op_return_vars.end());
+            std::set<VarId> aggregates_of_return;
+            for (auto& item : op_return.return_items) {
+                if (item.alias.has_value() && item.expr->has_aggregation()) {
+                    aggregates_of_return.insert(*item.alias);
+                }
+            }
+            CheckGroupVars check_order(group_vars_and_aliases, aggregates_of_return);
+            for (auto& item : order_by->items) {
+                item->accept_visitor(check_order);
+            }
+        }
     }
 
     // we add the op return vars, because the OpOrderBy that goes after the OpReturn might reference them

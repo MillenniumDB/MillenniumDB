@@ -9,22 +9,78 @@ class CheckGroupVars : public ExprVisitor {
 private:
     std::set<VarId>& group_vars;
 
+    // what an aggregate may not read: in the ORDER BY of a RETURN, the aliases of its aggregates
+    const std::set<VarId>* not_in_aggregates = nullptr;
+
+    bool in_aggregate = false;
+
+    // An aggregate reads the rows of a group, which need not be grouped; but an aggregate of the
+    // RETURN has no value before the groups are aggregated. So within an aggregate a variable is
+    // only checked against not_in_aggregates
+    void check_aggregate(Expr* argument)
+    {
+        if (not_in_aggregates == nullptr || argument == nullptr) {
+            return;
+        }
+        bool was_in_aggregate = in_aggregate;
+        in_aggregate = true;
+        argument->accept_visitor(*this);
+        in_aggregate = was_in_aggregate;
+    }
+
 public:
     CheckGroupVars(std::set<VarId>& group_vars) :
         group_vars(group_vars)
     { }
 
+    CheckGroupVars(std::set<VarId>& group_vars, const std::set<VarId>& not_in_aggregates) :
+        group_vars(group_vars),
+        not_in_aggregates(&not_in_aggregates)
+    { }
+
     void visit(ExprAggCountAll&) override { }
-    void visit(ExprAggCount&) override { }
-    void visit(ExprAggAvg&) override { }
-    void visit(ExprAggMax&) override { }
-    void visit(ExprAggMin&) override { }
-    void visit(ExprAggSum&) override { }
-    void visit(ExprAggStddevPop&) override { }
-    void visit(ExprAggStddevSamp&) override { }
-    void visit(ExprAggCollect&) override { }
-    void visit(ExprAggPercentileCont&) override { }
-    void visit(ExprAggPercentileDisc&) override { }
+    void visit(ExprAggCount& expr) override
+    {
+        check_aggregate(expr.expr.get());
+    }
+    void visit(ExprAggAvg& expr) override
+    {
+        check_aggregate(expr.expr.get());
+    }
+    void visit(ExprAggMax& expr) override
+    {
+        check_aggregate(expr.expr.get());
+    }
+    void visit(ExprAggMin& expr) override
+    {
+        check_aggregate(expr.expr.get());
+    }
+    void visit(ExprAggSum& expr) override
+    {
+        check_aggregate(expr.expr.get());
+    }
+    void visit(ExprAggStddevPop& expr) override
+    {
+        check_aggregate(expr.expr.get());
+    }
+    void visit(ExprAggStddevSamp& expr) override
+    {
+        check_aggregate(expr.expr.get());
+    }
+    void visit(ExprAggCollect& expr) override
+    {
+        check_aggregate(expr.expr.get());
+    }
+    void visit(ExprAggPercentileCont& expr) override
+    {
+        check_aggregate(expr.expr.get());
+        check_aggregate(expr.percentile.get());
+    }
+    void visit(ExprAggPercentileDisc& expr) override
+    {
+        check_aggregate(expr.expr.get());
+        check_aggregate(expr.percentile.get());
+    }
     void visit(ExprTerm&) override { }
 
     void visit(ExprVar& expr) override
@@ -70,6 +126,16 @@ public:
 
     void check_group_var(VarId var_id)
     {
+        if (in_aggregate) {
+            if (not_in_aggregates->count(var_id)) {
+                throw QuerySemanticException(
+                    "The variable \"" + get_query_ctx().get_var_name(var_id)
+                    + "\" is an aggregate of the RETURN, and it is within an aggregate function."
+                );
+            }
+            return;
+        }
+
         // an end of an edge (SOURCE(e), DESTINATION(e)) is grouped when the edge is
         auto endpoint = get_query_ctx().endpoint_edges.find(var_id);
         if (endpoint != get_query_ctx().endpoint_edges.end()) {
