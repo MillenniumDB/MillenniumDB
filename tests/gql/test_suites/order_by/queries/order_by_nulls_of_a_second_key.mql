@@ -1,0 +1,4 @@
+MATCH (x:TestNode)
+WHERE x.number2 < 20
+RETURN x.number < 5 AS low, x.word AS word
+ORDER BY low, word DESC
