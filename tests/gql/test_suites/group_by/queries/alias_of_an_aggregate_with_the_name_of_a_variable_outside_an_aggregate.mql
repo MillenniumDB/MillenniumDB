@@ -1,0 +1,4 @@
+MATCH (a:Person)-[f:Follows]->(b)
+RETURN a.name AS name, count(b) AS b, percentile_disc(b.age, 0.5) AS f
+GROUP BY name
+ORDER BY b DESC, f DESC
