@@ -178,6 +178,16 @@ public:
         return var_ctx.var_names.size();
     }
 
+    // A new variable named var_name, which the name does not find: get_or_create_var and get_var
+    // still find the variable created with it. For a GQL RETURN alias with the name of a variable
+    // of the statements before the RETURN (see GQL::QueryVisitor::visitReturnItemList)
+    VarId create_var_named(const std::string& var_name)
+    {
+        uint64_t new_id = var_ctx.var_names.size();
+        var_ctx.var_names.push_back(var_name);
+        return VarId(new_id);
+    }
+
     // generates a new internal var.
     VarId get_internal_var()
     {

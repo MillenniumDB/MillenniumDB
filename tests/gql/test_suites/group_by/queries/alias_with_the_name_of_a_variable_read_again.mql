@@ -1,0 +1,3 @@
+MATCH (a:Person)
+MATCH (a)-[:Follows]->(b) WHERE a.age > 10
+RETURN a.age AS a, a AS n, b.name AS b

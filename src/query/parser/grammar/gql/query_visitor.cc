@@ -213,6 +213,7 @@ std::any QueryVisitor::visitPrimitiveResultStatement(GQLParser::PrimitiveResultS
             std::move(current_op)
         );
     }
+    alias_of.clear();
     return 0;
 }
 
@@ -266,21 +267,43 @@ std::any QueryVisitor::visitReturnStatementBody(GQLParser::ReturnStatementBodyCo
 std::any QueryVisitor::visitReturnItemList(GQLParser::ReturnItemListContext* ctx)
 {
     LOG_VISITOR
+    // the variables of the statements before the RETURN
+    const uint64_t vars_before = get_query_ctx().get_var_size();
+    // those that an alias is named after, and the alias
+    std::vector<std::pair<VarId, VarId>> hiding;
+
     for (auto& item : ctx->returnItem()) {
         visit(item);
 
         auto returnItemAlias = item->returnItemAlias();
 
-        std::optional<VarId> alias = {};
+        std::string alias_str;
         if (returnItemAlias != nullptr) {
             // TODO: throw an exception if the alias is already defined
-            std::string alias_str = returnItemAlias->identifier()->getText();
-            alias = get_query_ctx().get_or_create_var(alias_str);
+            alias_str = returnItemAlias->identifier()->getText();
         } else {
-            std::string alias_str = item->expression()->getText();
-            alias = get_query_ctx().get_or_create_var(alias_str);
+            alias_str = item->expression()->getText();
+        }
+        VarId alias = get_query_ctx().get_or_create_var(alias_str);
+
+        // The RETURN writes each alias in every row. Written into a variable of the statements
+        // before, it would stay there for the next rows that they return, which read it again: a
+        // later MATCH does not bind again what an earlier one bound. So such an alias is a
+        // variable of its own, with the same name, unless the item is that variable (a or a.key)
+        auto expr_var = dynamic_cast<ExprVar*>(current_expr.get());
+        auto expr_property = dynamic_cast<ExprProperty*>(current_expr.get());
+        const bool same = (expr_var != nullptr && expr_var->id == alias)
+                       || (expr_property != nullptr && expr_property->value == alias);
+        if (alias.id < vars_before && !same) {
+            hiding.emplace_back(alias, get_query_ctx().create_var_named(alias_str));
+            alias = hiding.back().second;
         }
         return_items.emplace_back(std::move(current_expr), alias);
+    }
+
+    // after the items, which read the variables before the RETURN
+    for (auto& [var, alias] : hiding) {
+        alias_of.insert_or_assign(var, alias);
     }
     return 0;
 }
@@ -291,6 +314,9 @@ std::any QueryVisitor::visitGroupingElementList(GQLParser::GroupingElementListCo
     current_expr_list.clear();
     for (auto& elem : ctx->groupingElement()) {
         VarId group_var = get_query_ctx().get_or_create_var(elem->getText());
+        if (auto alias = alias_of.find(group_var); alias != alias_of.end()) {
+            group_var = alias->second;
+        }
         current_expr_list.push_back(std::make_unique<ExprVar>(group_var));
     }
     return 0;
@@ -2101,6 +2127,11 @@ std::any QueryVisitor::visitGqlVariableExpression(GQLParser::GqlVariableExpressi
     LOG_VISITOR
     std::string var_name = ctx->getText();
     VarId var_id = get_query_ctx().get_or_create_var(var_name);
+    // In the ORDER BY of the RETURN, the name of an alias is the alias. A property or a label of
+    // that name is still the element's, which visitGqlPropertyReference and the others read
+    if (auto alias = alias_of.find(var_id); alias != alias_of.end()) {
+        var_id = alias->second;
+    }
     current_expr = std::make_unique<ExprVar>(var_id);
     return 0;
 }

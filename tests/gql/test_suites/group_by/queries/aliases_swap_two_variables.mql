@@ -1,0 +1,4 @@
+MATCH (a:Person)
+MATCH (a)-[:Follows]->(b)
+RETURN b.name AS a, a.name AS b
+ORDER BY a, b

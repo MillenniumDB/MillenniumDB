@@ -1,0 +1,4 @@
+MATCH (a:Person)
+MATCH (a)-[:Follows]->(b)
+RETURN a.location AS a, count(*) AS follows
+GROUP BY a
