@@ -1,0 +1,4 @@
+MATCH (a:Person)-[:Follows]->(b)
+RETURN a, count(b) AS b
+GROUP BY a
+ORDER BY count(b) DESC, a

@@ -214,6 +214,7 @@ std::any QueryVisitor::visitPrimitiveResultStatement(GQLParser::PrimitiveResultS
         );
     }
     alias_of.clear();
+    aliases_of_aggregates.clear();
     return 0;
 }
 
@@ -297,6 +298,9 @@ std::any QueryVisitor::visitReturnItemList(GQLParser::ReturnItemListContext* ctx
         if (alias.id < vars_before && !same) {
             hiding.emplace_back(alias, get_query_ctx().create_var_named(alias_str));
             alias = hiding.back().second;
+            if (current_expr->has_aggregation()) {
+                aliases_of_aggregates.insert(alias);
+            }
         }
         return_items.emplace_back(std::move(current_expr), alias);
     }
@@ -1600,7 +1604,9 @@ std::any QueryVisitor::visitGqlCountAllFunction(GQLParser::GqlCountAllFunctionCo
 std::any QueryVisitor::visitGqlGeneralSetFunction(GQLParser::GqlGeneralSetFunctionContext* ctx)
 {
     LOG_VISITOR
+    aggregates_open++;
     visit(ctx->expression());
+    aggregates_open--;
     distinct = false;
     auto setQuantifier = ctx->setQuantifier();
     if (setQuantifier) {
@@ -1634,10 +1640,12 @@ std::any QueryVisitor::visitGqlGeneralSetFunction(GQLParser::GqlGeneralSetFuncti
 std::any QueryVisitor::visitGqlBinarySetFunction(GQLParser::GqlBinarySetFunctionContext* ctx)
 {
     LOG_VISITOR
+    aggregates_open++;
     visit(ctx->lhs);
     auto expr = std::move(current_expr);
     visit(ctx->rhs);
     auto percentile = std::move(current_expr);
+    aggregates_open--;
 
     distinct = false;
     auto setQuantifier = ctx->setQuantifier();
@@ -2128,8 +2136,11 @@ std::any QueryVisitor::visitGqlVariableExpression(GQLParser::GqlVariableExpressi
     std::string var_name = ctx->getText();
     VarId var_id = get_query_ctx().get_or_create_var(var_name);
     // In the ORDER BY of the RETURN, the name of an alias is the alias. A property or a label of
-    // that name is still the element's, which visitGqlPropertyReference and the others read
-    if (auto alias = alias_of.find(var_id); alias != alias_of.end()) {
+    // that name is still the element's, which visitGqlPropertyReference and the others read. So is
+    // the name itself within an aggregate, if the alias is of an aggregate: an aggregate reads the
+    // rows, where that alias has no value yet
+    auto alias = alias_of.find(var_id);
+    if (alias != alias_of.end() && (aggregates_open == 0 || !aliases_of_aggregates.count(alias->second))) {
         var_id = alias->second;
     }
     current_expr = std::make_unique<ExprVar>(var_id);
