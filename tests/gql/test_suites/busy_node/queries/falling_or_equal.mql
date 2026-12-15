@@ -1,0 +1,2 @@
+MATCH COLLAPSE p = ANY SHORTEST (a {name:"s3"}) ( -[x]->()-[y]-> WHERE x.ts >= y.ts )+ (b)
+RETURN b.name, p

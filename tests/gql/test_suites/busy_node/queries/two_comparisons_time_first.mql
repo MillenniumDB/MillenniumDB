@@ -1,0 +1,2 @@
+MATCH COLLAPSE ANY SHORTEST (a {name:"s4"}) ( -[x]->()-[y]-> WHERE x.ts < y.ts AND x.amount > y.amount )+ (b)
+RETURN b.name
