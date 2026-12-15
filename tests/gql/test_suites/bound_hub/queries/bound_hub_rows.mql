@@ -1,0 +1,4 @@
+MATCH (r:R)
+MATCH (y {name:"hub"})
+MATCH ANY (a {name:"l7"})-[]->(y) (-[]->){0,1} (b)
+RETURN r.name AS r_name, a.name AS a_name

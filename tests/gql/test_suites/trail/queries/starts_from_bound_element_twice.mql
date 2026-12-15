@@ -1,0 +1,3 @@
+MATCH (y {name:"c1"})
+MATCH ANY (a)-[]-(y) (-[]->){0,1} (b)
+RETURN a.name AS a_name, b.name AS b_name

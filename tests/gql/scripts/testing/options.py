@@ -58,6 +58,7 @@ TEST_SUITES: list[str] = [
     "list_exprs",
     "collapse",
     "trail",
+    "bound_hub",
     "selector",
 ]
 
