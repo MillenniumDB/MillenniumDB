@@ -83,6 +83,13 @@ private:
 
     std::vector<std::unique_ptr<Expr>> filter_items;
     std::vector<OpReturn::Item> return_items;
+    // The variables of the statements before the RETURN that an alias of the RETURN is named after,
+    // and that alias, which the GROUP BY and the ORDER BY of the RETURN read in their place
+    std::map<VarId, VarId> alias_of;
+    // Of those aliases, the ones of an item that aggregates, and how many aggregates the expression
+    // being read is inside: within an aggregate the name of such an alias is the variable
+    std::set<VarId> aliases_of_aggregates;
+    unsigned aggregates_open = 0;
 
     std::vector<std::unique_ptr<Expr>> order_by_items;
     std::vector<bool> order_by_ascending;

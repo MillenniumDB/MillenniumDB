@@ -1,0 +1,5 @@
+MATCH (a:Person)
+LET y = a.age
+RETURN a.location AS location, count(*) AS y
+GROUP BY location
+ORDER BY percentile_disc(y, 0.5) DESC, location

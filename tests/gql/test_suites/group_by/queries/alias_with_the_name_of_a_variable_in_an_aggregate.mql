@@ -1,0 +1,4 @@
+MATCH (a:Person)
+RETURN a.location AS a, count(*) AS c
+GROUP BY a
+ORDER BY max(a) DESC
