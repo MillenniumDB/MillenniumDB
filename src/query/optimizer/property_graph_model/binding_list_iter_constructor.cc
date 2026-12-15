@@ -441,23 +441,21 @@ void PathBindingIterConstructor::handle_order_by(
             add_var_if_bound(var);
         }
     }
-    if (null_order[0]) {
-        tmp_iter = std::make_unique<OrderBy>(
-            std::move(tmp_iter),
-            std::move(order_saved_vars),
-            std::move(order_vars),
-            std::move(ascending_order),
-            &GQL::Comparisons::compare_null_first
-        );
-    } else {
-        tmp_iter = std::make_unique<OrderBy>(
-            std::move(tmp_iter),
-            std::move(order_saved_vars),
-            std::move(order_vars),
-            std::move(ascending_order),
-            &GQL::Comparisons::compare_null_last
+    // Each key places its NULLs by itself. null_order is already for the key's direction: under
+    // DESC, NULLs compared first come last
+    std::vector<int64_t (*)(ObjectId, ObjectId)> compare;
+    for (bool nulls_first : null_order) {
+        compare.push_back(
+            nulls_first ? &GQL::Comparisons::compare_null_first : &GQL::Comparisons::compare_null_last
         );
     }
+    tmp_iter = std::make_unique<OrderBy>(
+        std::move(tmp_iter),
+        std::move(order_saved_vars),
+        std::move(order_vars),
+        std::move(ascending_order),
+        std::move(compare)
+    );
 }
 
 void PathBindingIterConstructor::visit(OpGroupBy& op_group_by)

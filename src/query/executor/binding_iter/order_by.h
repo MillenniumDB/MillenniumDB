@@ -19,6 +19,15 @@ public:
         int64_t (*_compare)(ObjectId, ObjectId)
     );
 
+    // With a comparison for each order var: a GQL sort key places its NULLs by itself
+    OrderBy(
+        std::unique_ptr<BindingIter> child_iter,
+        std::set<VarId>&& saved_vars,
+        std::vector<VarId>&& order_vars,
+        std::vector<bool>&& ascending,
+        std::vector<int64_t (*)(ObjectId, ObjectId)>&& compare_of_var
+    );
+
     OrderBy(const OrderBy&) = delete;
 
     ~OrderBy();
@@ -42,6 +51,16 @@ public:
     }
 
 private:
+    // what both constructors build: compare_of_var is empty or has one comparison for each order var
+    OrderBy(
+        std::unique_ptr<BindingIter> child_iter,
+        std::set<VarId>&& saved_vars,
+        std::vector<VarId>&& order_vars,
+        std::vector<bool>&& ascending,
+        int64_t (*_compare)(ObjectId, ObjectId),
+        std::vector<int64_t (*)(ObjectId, ObjectId)>&& compare_of_var
+    );
+
     const TmpFileId first_file_id;
 
     const TmpFileId second_file_id;

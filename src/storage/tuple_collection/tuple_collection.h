@@ -20,22 +20,32 @@ struct OrderInfo {
 
     std::vector<bool> ascending;
 
+    // The comparison of each order var, if they do not share the one that the sort is given: a
+    // GQL sort key places its NULLs first or last by itself
+    std::vector<int64_t (*)(ObjectId, ObjectId)> compare;
+
     OrderInfo(
         std::vector<VarId>&& order_vars,
         std::vector<bool>&& ascending,
-        const std::set<VarId>& other_saved_vars
+        const std::set<VarId>& other_saved_vars,
+        std::vector<int64_t (*)(ObjectId, ObjectId)>&& compare = {}
     )
     {
         assert(order_vars.size() == ascending.size());
+        assert(compare.empty() || compare.size() == order_vars.size());
 
         // to avoid having duplicates in saved_vars. A key written again sorts nothing more, as rows
-        // that tie on its first place have equal values for it, so its direction goes with it
+        // that tie on its first place have equal values for it, so its direction goes with it, and
+        // so does its comparison
         std::set<VarId> inserted_vars;
 
         for (size_t i = 0; i < order_vars.size(); i++) {
             if (inserted_vars.insert(order_vars[i]).second) {
                 saved_vars.push_back(order_vars[i]);
                 this->ascending.push_back(ascending[i]);
+                if (!compare.empty()) {
+                    this->compare.push_back(compare[i]);
+                }
             }
         }
 

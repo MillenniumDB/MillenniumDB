@@ -68,7 +68,7 @@ void TupleCollectionPage::sort()
 bool TupleCollectionPage::less_or_equal(const ObjectId* lhs, const ObjectId* rhs) const
 {
     for (size_t i = 0; i < info.ascending.size(); i++) {
-        auto cmp = compare(lhs[i], rhs[i]);
+        auto cmp = info.compare.empty() ? compare(lhs[i], rhs[i]) : info.compare[i](lhs[i], rhs[i]);
         if (cmp < 0) {
             return info.ascending[i];
         } else if (cmp > 0) {

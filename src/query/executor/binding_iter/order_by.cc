@@ -12,8 +12,43 @@ OrderBy::OrderBy(
     vector<bool>&& ascending,
     int64_t (*_compare)(ObjectId, ObjectId)
 ) :
+    OrderBy(
+        std::move(child_iter),
+        std::move(saved_vars),
+        std::move(order_vars),
+        std::move(ascending),
+        _compare,
+        {}
+    )
+{ }
+
+OrderBy::OrderBy(
+    unique_ptr<BindingIter> child_iter,
+    set<VarId>&& saved_vars,
+    vector<VarId>&& order_vars,
+    vector<bool>&& ascending,
+    vector<int64_t (*)(ObjectId, ObjectId)>&& compare_of_var
+) :
+    OrderBy(
+        std::move(child_iter),
+        std::move(saved_vars),
+        std::move(order_vars),
+        std::move(ascending),
+        &internal_compare,
+        std::move(compare_of_var)
+    )
+{ }
+
+OrderBy::OrderBy(
+    unique_ptr<BindingIter> child_iter,
+    set<VarId>&& saved_vars,
+    vector<VarId>&& order_vars,
+    vector<bool>&& ascending,
+    int64_t (*_compare)(ObjectId, ObjectId),
+    vector<int64_t (*)(ObjectId, ObjectId)>&& compare_of_var
+) :
     child_iter(std::move(child_iter)),
-    order_info(std::move(order_vars), std::move(ascending), saved_vars),
+    order_info(std::move(order_vars), std::move(ascending), saved_vars, std::move(compare_of_var)),
     first_file_id(buffer_manager.get_tmp_file_id()),
     second_file_id(buffer_manager.get_tmp_file_id()),
     compare(_compare)
