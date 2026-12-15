@@ -15,7 +15,10 @@
 #include "pattern_automaton.h"
 #include "query/executor/binding_iter.h"
 
+class BindingExpr;
+
 namespace GQL {
+class PathFilter;
 
 // The nodes that can end a match, when the planner knows them: the last node of the path, bound
 // before the pattern if scan is null, or else the nodes that scan binds to it
@@ -41,6 +44,10 @@ struct PatternEnds {
 // It is only right when what can follow a partial path depends on its state alone. The planner
 // builds it when no variable that the pattern binds is in two of its linear patterns, and no
 // condition of the pattern reads more than its own part or the two ends of the path.
+//
+// A busy node is read once for each step that leaves it (see RangeStep): under MATCH COLLAPSE a
+// step that follows an edge, such as ( -[x]->()-[y]-> WHERE x.ts < y.ts )+, would otherwise pair
+// each edge into the node with every edge out of it.
 class PatternSearch : public PathBindingIter {
 public:
     PatternSearch(
@@ -133,6 +140,87 @@ private:
     };
     boost::unordered_flat_map<Key, Seen, KeyHash> seen;
 
+    // A range step follows an edge, under MATCH COLLAPSE, and one of its conditions compares a
+    // value of that edge with a value of the rest of the step: WHERE x.ts < y.ts. No other
+    // condition reads both, so which pieces can follow an edge into a node depends on the node,
+    // on the conditions of the edge alone, and on the value of the edge.
+    //
+    // The pieces it can add at a node are then read once, without the comparison, and sorted by
+    // the value of the rest. An edge into the node takes those its own value allows, which are a
+    // range: a suffix for < and <=, a prefix for > and >=. Less what an earlier edge took by the
+    // same transition and count: those were pushed already from a path no longer than this one,
+    // and push would leave them out or queue a state that is never expanded. The rest is pushed
+    // in the order the step returns it, so the search and its answers are the same.
+    //
+    // Only where the values are integers, whose ids are in the order of the integers, and where
+    // a node has at least RANGE_MIN pieces: a smaller node is cheap to read for each edge.
+    struct RangeStep {
+        PathFilter* filter;
+        BindingExpr* comparison; // a filter, or a conjunct of one
+        BindingExpr* own; // its operand that reads the edge the step follows
+        BindingExpr* rest; // its operand that reads the rest of the step
+        bool after; // whether the value of the rest must be above that of the edge (< or <=)
+        bool strict; // < or >
+    };
+    std::vector<std::optional<RangeStep>> range_steps;
+
+    struct Candidate {
+        uint64_t value; // the id of an integer
+        uint32_t order; // in which the step returned it
+        PathBinding piece; // its first element is the edge it was read after
+    };
+    // what a range step can add at a node: ranged if the node is busy and its values integers,
+    // and then sorted by value; otherwise the step is run as it is for each edge into the node
+    struct Candidates {
+        bool ranged = false;
+        std::vector<Candidate> sorted;
+    };
+    struct NodeStep {
+        int32_t step;
+        uint64_t node;
+
+        bool operator==(const NodeStep& other) const noexcept
+        {
+            return step == other.step && node == other.node;
+        }
+    };
+    struct NodeStepHash {
+        size_t operator()(const NodeStep& key) const noexcept
+        {
+            return (key.node * 0x9E3779B97F4A7C15ULL) ^ (static_cast<uint64_t>(key.step) << 1);
+        }
+    };
+    // what a step reads at a node does not change while the search runs for one row of the parent
+    boost::unordered_flat_map<NodeStep, Candidates, NodeStepHash> candidates;
+
+    // what the edges into a node have taken of its candidates, by one transition and count: an
+    // index, below which (after) or from which (before) the candidates are still to take
+    struct Taken {
+        uint32_t position;
+        uint32_t transition;
+        uint64_t node;
+        uint64_t count;
+
+        bool operator==(const Taken& other) const noexcept
+        {
+            return position == other.position && transition == other.transition && node == other.node
+                && count == other.count;
+        }
+    };
+    struct TakenHash {
+        size_t operator()(const Taken& key) const noexcept
+        {
+            uint64_t h = key.node * 0x9E3779B97F4A7C15ULL;
+            h ^= (key.position * 0xC2B2AE3D27D4EB4FULL) + (h << 6) + (h >> 2);
+            h ^= (key.transition * 0x165667B19E3779F9ULL) + (h << 6) + (h >> 2);
+            h ^= (key.count * 0x27D4EB2F165667C5ULL) + (h << 6) + (h >> 2);
+            return h;
+        }
+    };
+    boost::unordered_flat_map<Taken, uint32_t, TakenHash> taken;
+    // the candidates an edge takes, in the order the step returned them
+    std::vector<uint32_t> picked;
+
     // The nodes that can end a match, read as the search begins, or for each row of the parent when
     // they are a node bound before the pattern. More than MAX_ENDS are not kept: each start is then
     // searched whole
@@ -152,6 +240,8 @@ private:
     uint64_t stat_pieces = 0;
     uint64_t stat_rows = 0;
     uint64_t stat_stopped = 0;
+    uint64_t stat_ranges = 0; // edges whose pieces were taken from a range
+    uint64_t stat_range_reads = 0; // busy nodes read for a range step
 
     void load_ends();
     void load_starts();
@@ -167,7 +257,11 @@ private:
     void push(State&& state);
     bool pop(uint32_t& index);
     static std::vector<bool> meeting_positions(const PatternAutomaton& automaton);
+    static std::optional<RangeStep> range_step(PathBindingIter& step);
     void expand(uint32_t index);
+    // Runs a range step after an edge, and gives take the pieces to push, in the step's order
+    template<typename Take>
+    void expand_range(int32_t step_index, const PathElement& edge, const Taken& by, Take&& take);
     std::unique_ptr<PathBinding> build(uint32_t index) const;
 };
 } // namespace GQL

@@ -1,0 +1,3 @@
+MATCH COLLAPSE ANY SHORTEST (a {name:"s3"})
+    ( -[x]->()-[y]-> WHERE (y.amount > 8 OR NOT (y.ts - x.ts >= 0)) AND x.amount < y.amount )+ (b)
+RETURN b.name

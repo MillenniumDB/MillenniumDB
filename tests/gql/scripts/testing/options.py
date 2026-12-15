@@ -49,6 +49,7 @@ TEST_SUITES: list[str] = [
     "expressions",
     "repeated_variables",
     "quantifier_aggregation",
+    "busy_node",
     "let_statement",
     "filter_statement",
     "order_by_statement",

@@ -3,6 +3,7 @@
 #include "graph_models/gql/conversions.h"
 #include "graph_models/gql/gql_model.h"
 #include "query/executor/binding_iter/binding_expr/binding_expr_printer.h"
+#include "query/executor/binding_iter/binding_expr/gql/binding_expr_and.h"
 
 using namespace GQL;
 
@@ -98,7 +99,7 @@ std::unique_ptr<PathBinding> PathFilter::next()
 
         bool pass_filters = true;
         for (auto& filter : filters) {
-            if (!Conversions::to_boolean(filter->eval(*parent_binding)).is_true()) {
+            if (!is_true(*filter)) {
                 pass_filters = false;
                 break;
             }
@@ -109,6 +110,40 @@ std::unique_ptr<PathBinding> PathFilter::next()
         }
     }
     return nullptr;
+}
+
+bool PathFilter::is_true(BindingExpr& filter) const
+{
+    if (skipped != nullptr) {
+        if (&filter == skipped) {
+            return true;
+        }
+        // a conjunction is true if each of its conjuncts is
+        if (auto* conjunction = dynamic_cast<BindingExprAnd*>(&filter)) {
+            for (auto& conjunct : conjunction->and_list) {
+                if (!is_true(*conjunct)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+    return Conversions::to_boolean(filter.eval(*parent_binding)).is_true();
+}
+
+VarId PathFilter::owner_of(VarId var) const
+{
+    for (auto& read : properties_read) {
+        if (read.value == var) {
+            return read.object;
+        }
+    }
+    for (auto& read : ends_read) {
+        if (read.source == var || read.destination == var) {
+            return read.edge;
+        }
+    }
+    return var;
 }
 
 void PathFilter::assign_nulls()

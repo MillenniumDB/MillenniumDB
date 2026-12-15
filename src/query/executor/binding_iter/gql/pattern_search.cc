@@ -1,11 +1,16 @@
 #include "pattern_search.h"
 
 #include <algorithm>
+#include <set>
 #include <string>
 
+#include "graph_models/gql/conversions.h"
 #include "linear_pattern_path.h"
 #include "path_filter.h"
 #include "query/exceptions.h"
+#include "query/executor/binding_iter/binding_expr/binding_expr_term.h"
+#include "query/executor/binding_iter/binding_expr/binding_expr_var.h"
+#include "query/executor/binding_iter/binding_expr/gql_binding_exprs.h"
 
 namespace GQL {
 
@@ -19,6 +24,125 @@ bool is_one_node(const PathBindingIter& iter)
     auto* linear_pattern = dynamic_cast<const LinearPatternPath*>(&iter);
     return linear_pattern != nullptr && linear_pattern->is_one_node();
 }
+
+// The variables that a condition reads, for the expressions that a range step is judged by. Any
+// other expression throws, and its step is not a range step
+class VarsRead : public BindingExprVisitor {
+public:
+    std::set<VarId> vars;
+
+    void visit(BindingExprVar& expr) override
+    {
+        vars.insert(expr.var);
+    }
+
+    void visit(BindingExprTerm&) override { }
+
+    void visit(BindingExprAnd& expr) override
+    {
+        for (auto& child : expr.and_list) {
+            child->accept_visitor(*this);
+        }
+    }
+
+    void visit(BindingExprOr& expr) override
+    {
+        for (auto& child : expr.or_list) {
+            child->accept_visitor(*this);
+        }
+    }
+
+    void visit(BindingExprNot& expr) override
+    {
+        expr.expr->accept_visitor(*this);
+    }
+
+    void visit(BindingExprAbs& expr) override
+    {
+        expr.expr->accept_visitor(*this);
+    }
+
+    void visit(BindingExprHasNodeLabel& expr) override
+    {
+        vars.insert(expr.node_id);
+    }
+
+    void visit(BindingExprHasEdgeLabel& expr) override
+    {
+        vars.insert(expr.edge_id);
+    }
+
+    void visit(BindingExprXor& expr) override
+    {
+        both(expr);
+    }
+    void visit(BindingExprIs& expr) override
+    {
+        both(expr);
+    }
+    void visit(BindingExprEquals& expr) override
+    {
+        both(expr);
+    }
+    void visit(BindingExprNotEquals& expr) override
+    {
+        both(expr);
+    }
+    void visit(BindingExprLess& expr) override
+    {
+        both(expr);
+    }
+    void visit(BindingExprLessOrEquals& expr) override
+    {
+        both(expr);
+    }
+    void visit(BindingExprGreater& expr) override
+    {
+        both(expr);
+    }
+    void visit(BindingExprGreaterOrEquals& expr) override
+    {
+        both(expr);
+    }
+    void visit(BindingExprAddition& expr) override
+    {
+        both(expr);
+    }
+    void visit(BindingExprSubtraction& expr) override
+    {
+        both(expr);
+    }
+    void visit(BindingExprMultiplication& expr) override
+    {
+        both(expr);
+    }
+    void visit(BindingExprDivision& expr) override
+    {
+        both(expr);
+    }
+    void visit(BindingExprModulo& expr) override
+    {
+        both(expr);
+    }
+
+private:
+    template<typename Binary>
+    void both(Binary& expr)
+    {
+        expr.lhs->accept_visitor(*this);
+        expr.rhs->accept_visitor(*this);
+    }
+};
+
+// A node with fewer candidates than this is cheap to read for each edge into it
+constexpr size_t RANGE_MIN = 32;
+
+// what a variable of a range step belongs to
+enum Side {
+    OWN = 1, // the edge that the step follows: its first node, the edge and its direction
+    REST = 2, // the rest of the step
+    OUTSIDE = 4, // neither: bound before the pattern, or at the start of the search
+};
 } // namespace
 
 PatternSearch::PatternSearch(
@@ -32,7 +156,11 @@ PatternSearch::PatternSearch(
     automaton(std::move(automaton)),
     shortest(shortest),
     ends(std::move(ends))
-{ }
+{
+    for (auto& step : this->automaton.steps) {
+        range_steps.push_back(range_step(*step));
+    }
+}
 
 void PatternSearch::begin(Binding& binding)
 {
@@ -45,6 +173,7 @@ void PatternSearch::begin(Binding& binding)
     loaded = false;
     starts.clear();
     next_group = 0;
+    candidates.clear();
     clear_search();
 }
 
@@ -57,6 +186,7 @@ void PatternSearch::reset()
     loaded = false;
     starts.clear();
     next_group = 0;
+    candidates.clear();
     clear_search();
 }
 
@@ -139,6 +269,7 @@ void PatternSearch::clear_search()
     fifo.clear();
     by_length = {};
     ends_answered = 0;
+    taken.clear();
 }
 
 void PatternSearch::push_start(PathBinding&& path)
@@ -288,6 +419,109 @@ std::vector<bool> PatternSearch::meeting_positions(const PatternAutomaton& autom
     return meets;
 }
 
+std::optional<PatternSearch::RangeStep> PatternSearch::range_step(PathBindingIter& step)
+{
+    auto* filter = dynamic_cast<PathFilter*>(&step);
+    if (filter == nullptr) {
+        return std::nullopt;
+    }
+    auto* linear_pattern = dynamic_cast<const LinearPatternPath*>(&filter->child());
+    if (linear_pattern == nullptr || !linear_pattern->starts_with_edge()) {
+        return std::nullopt;
+    }
+    const auto& vars = linear_pattern->get_vars();
+    const std::set<VarId> own(vars.begin(), vars.begin() + 3);
+    const std::set<VarId> rest(vars.begin() + 3, vars.end());
+    // a variable twice in the pattern would tie the edge to the rest
+    if (own.size() + rest.size() != vars.size() || std::any_of(own.begin(), own.end(), [&](VarId var) {
+            return rest.count(var) > 0;
+        }))
+    {
+        return std::nullopt;
+    }
+    // the sides that an expression reads, or none if it is not one that a range step is judged by
+    auto sides_of = [&](BindingExpr& expr) -> std::optional<int> {
+        VarsRead read;
+        try {
+            expr.accept_visitor(read);
+        } catch (const LogicException&) {
+            return std::nullopt;
+        }
+        int sides = 0;
+        for (auto var : read.vars) {
+            // a property or an end belongs to its element, and a property may be that of an end
+            for (VarId owner = filter->owner_of(var); owner != var; owner = filter->owner_of(var)) {
+                var = owner;
+            }
+            sides |= own.count(var) ? OWN : rest.count(var) ? REST : OUTSIDE;
+        }
+        return sides;
+    };
+
+    // the conditions: the filters, and the conjuncts of a filter that is a conjunction
+    std::vector<BindingExpr*> conditions;
+    for (auto& filter_expr : filter->get_filters()) {
+        conditions.push_back(filter_expr.get());
+    }
+    for (size_t i = 0; i < conditions.size();) {
+        if (auto* conjunction = dynamic_cast<BindingExprAnd*>(conditions[i])) {
+            conditions.erase(conditions.begin() + i);
+            for (auto& conjunct : conjunction->and_list) {
+                conditions.push_back(conjunct.get());
+            }
+        } else {
+            i++;
+        }
+    }
+
+    std::optional<RangeStep> range;
+    for (auto* condition : conditions) {
+        // a condition that reads from outside the step could change from one start to the next
+        const auto sides = sides_of(*condition);
+        if (!sides || (*sides & OUTSIDE)) {
+            return std::nullopt;
+        }
+        // a condition on one side is met by an edge, or by a piece, whatever the other side is
+        if (!(*sides & OWN) || !(*sides & REST)) {
+            continue;
+        }
+        // the only condition on both is a comparison of a value of each
+        if (range) {
+            return std::nullopt;
+        }
+        BindingExpr* lhs = nullptr;
+        BindingExpr* rhs = nullptr;
+        bool less = false;
+        bool strict = false;
+        if (auto* e = dynamic_cast<BindingExprLess*>(condition)) {
+            lhs = e->lhs.get(), rhs = e->rhs.get(), less = true, strict = true;
+        } else if (auto* e = dynamic_cast<BindingExprLessOrEquals*>(condition)) {
+            lhs = e->lhs.get(), rhs = e->rhs.get(), less = true, strict = false;
+        } else if (auto* e = dynamic_cast<BindingExprGreater*>(condition)) {
+            lhs = e->lhs.get(), rhs = e->rhs.get(), less = false, strict = true;
+        } else if (auto* e = dynamic_cast<BindingExprGreaterOrEquals*>(condition)) {
+            lhs = e->lhs.get(), rhs = e->rhs.get(), less = false, strict = false;
+        } else {
+            return std::nullopt;
+        }
+        const auto lhs_sides = sides_of(*lhs);
+        const auto rhs_sides = sides_of(*rhs);
+        if (!lhs_sides || !rhs_sides) {
+            return std::nullopt;
+        }
+        const int lhs_side = *lhs_sides & (OWN | REST);
+        const int rhs_side = *rhs_sides & (OWN | REST);
+        if (lhs_side == OWN && rhs_side == REST) {
+            range = RangeStep { filter, condition, lhs, rhs, less, strict };
+        } else if (lhs_side == REST && rhs_side == OWN) {
+            range = RangeStep { filter, condition, rhs, lhs, !less, strict };
+        } else {
+            return std::nullopt;
+        }
+    }
+    return range;
+}
+
 void PatternSearch::expand(uint32_t index)
 {
     // push may move the states: nothing of this one is read by reference after it
@@ -322,27 +556,159 @@ void PatternSearch::expand(uint32_t index)
                 continue;
             }
 
-            auto& step = *automaton.steps[transition.step];
-            stat_step_runs++;
-            step.set_left_boundary(element);
-            while (auto piece = step.next()) {
+            auto take = [&](PathBinding&& piece) {
                 stat_pieces++;
-                if (piece->elements.empty()) {
+                if (piece.elements.empty()) {
                     push({ index, transition.to, next_count, length, element, {} });
-                    continue;
+                    return;
                 }
                 // an edge that the piece shares with the path before it is counted once
                 uint64_t added = 0;
-                for (auto& bound : piece->elements) {
+                for (auto& bound : piece.elements) {
                     added += bound.element.is_edge;
                 }
-                if (element.is_edge && piece->elements.front().element.is_edge) {
+                if (element.is_edge && piece.elements.front().element.is_edge) {
                     added--;
                 }
-                const PathElement end = piece->end_element();
-                push({ index, transition.to, next_count, length + added, end, std::move(*piece) });
+                const PathElement end = piece.end_element();
+                push({ index, transition.to, next_count, length + added, end, std::move(piece) });
+            };
+
+            stat_step_runs++;
+            if (element.is_edge && range_steps[transition.step]) {
+                const auto number = static_cast<uint32_t>(&transition - &automaton.transitions[position][0]);
+                const Taken by { position, number, element.end_node().id, next_count };
+                expand_range(transition.step, element, by, take);
+                continue;
+            }
+            auto& step = *automaton.steps[transition.step];
+            step.set_left_boundary(element);
+            while (auto piece = step.next()) {
+                take(std::move(*piece));
             }
         }
+    }
+}
+
+template<typename Take>
+void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, const Taken& by, Take&& take)
+{
+    auto& step = *automaton.steps[step_index];
+    const RangeStep& range = *range_steps[step_index];
+    BindingExpr& comparison = *range.comparison;
+    auto run_as_is = [&]() {
+        step.set_left_boundary(edge);
+        while (auto piece = step.next()) {
+            take(std::move(*piece));
+        }
+    };
+    // the candidates that a value allows, as indexes into the sorted candidates
+    auto allowed = [&](const std::vector<Candidate>& sorted, ObjectId own) -> std::pair<uint32_t, uint32_t> {
+        // the first candidate that is not below the value, or that is above it
+        const auto first = [&](bool or_equal) {
+            const auto it = std::partition_point(sorted.begin(), sorted.end(), [&](const Candidate& c) {
+                return or_equal ? c.value < own.id : c.value <= own.id;
+            });
+            return static_cast<uint32_t>(it - sorted.begin());
+        };
+        if (range.after) {
+            return { first(!range.strict), static_cast<uint32_t>(sorted.size()) };
+        }
+        return { 0, first(range.strict) };
+    };
+
+    const NodeStep at { step_index, by.node };
+    auto found = candidates.find(at);
+    if (found != candidates.end() && !found->second.ranged) {
+        run_as_is();
+        return;
+    }
+    const bool first_edge = found == candidates.end();
+
+    // The step without the comparison. For the first edge into the node: every piece that the node
+    // can add, of which those that the edge's value allows are its own, pushed as the step returns
+    // them. For a later edge: its first piece, which shows that the edge meets its own conditions
+    ObjectId own_value = ObjectId::get_null();
+    std::vector<Candidate> read;
+    bool integers = true;
+    uint32_t pieces = 0;
+    range.filter->skip_condition(range.comparison);
+    step.set_left_boundary(edge);
+    while (auto piece = step.next()) {
+        if (pieces++ == 0) {
+            own_value = range.own->eval(*parent_binding);
+        }
+        if (!first_edge) {
+            break;
+        }
+        const ObjectId value = range.rest->eval(*parent_binding);
+        const bool passes = Conversions::to_boolean(comparison.eval(*parent_binding)).is_true();
+        // a null is above and below nothing: no edge takes it
+        if (!value.is_null()) {
+            integers = integers && value.get_sub_type() == ObjectId::MASK_INT;
+            read.push_back({ value.id, pieces, passes ? *piece : std::move(*piece) });
+        }
+        if (passes) {
+            take(std::move(*piece));
+        }
+    }
+    range.filter->skip_condition(nullptr);
+    // the edge does not meet its own conditions, or the node has no piece to add
+    if (pieces == 0) {
+        return;
+    }
+    const bool own_integer = own_value.get_sub_type() == ObjectId::MASK_INT;
+
+    if (first_edge) {
+        Candidates& added = candidates[at];
+        added.ranged = integers && read.size() >= RANGE_MIN;
+        if (!added.ranged) {
+            return;
+        }
+        stat_range_reads++;
+        std::stable_sort(read.begin(), read.end(), [](const Candidate& a, const Candidate& b) {
+            return a.value < b.value;
+        });
+        added.sorted = std::move(read);
+        // what the edge took, as the step returned it
+        if (own_integer) {
+            const auto [from, to] = allowed(added.sorted, own_value);
+            taken[by] = range.after ? from : to;
+        }
+        return;
+    }
+    if (!own_integer) {
+        run_as_is();
+        return;
+    }
+
+    // what the value allows, less what an earlier edge took by the same transition and count
+    const auto& sorted = found->second.sorted;
+    auto [from, to] = allowed(sorted, own_value);
+    auto [entry, inserted] = taken.try_emplace(by, range.after ? static_cast<uint32_t>(sorted.size()) : 0);
+    uint32_t& bound = entry->second;
+    if (range.after) {
+        to = std::min(to, bound);
+        bound = std::min(bound, from);
+    } else {
+        from = std::max(from, bound);
+        bound = std::max(bound, to);
+    }
+    if (from >= to) {
+        return;
+    }
+    stat_ranges++;
+    picked.clear();
+    for (uint32_t i = from; i < to; i++) {
+        picked.push_back(i);
+    }
+    std::sort(picked.begin(), picked.end(), [&](uint32_t a, uint32_t b) {
+        return sorted[a].order < sorted[b].order;
+    });
+    for (const auto i : picked) {
+        PathBinding piece = sorted[i].piece;
+        piece.elements.front().element = edge;
+        take(std::move(piece));
     }
 }
 
@@ -406,14 +772,27 @@ std::unique_ptr<PathBinding> PatternSearch::next()
 
 void PatternSearch::print(std::ostream& os, int indent, bool stats)
 {
+    std::string range_list;
+    for (size_t i = 0; i < range_steps.size(); i++) {
+        if (range_steps[i]) {
+            range_list += (range_list.empty() ? "" : " ") + std::to_string(i);
+        }
+    }
     if (stats) {
         os << std::string(indent, ' ') << "[starts: " << stat_starts << " states: " << stat_states
            << " expanded: " << stat_expanded << " step_runs: " << stat_step_runs << " pieces: " << stat_pieces
-           << " rows: " << stat_rows << " stopped: " << stat_stopped << "]\n";
+           << " rows: " << stat_rows << " stopped: " << stat_stopped;
+        if (!range_list.empty()) {
+            os << " ranges: " << stat_ranges << " range_reads: " << stat_range_reads;
+        }
+        os << "]\n";
     }
     os << std::string(indent, ' ') << "PatternSearch(" << (shortest ? "ANY SHORTEST" : "ANY");
     if (ends) {
         os << ", ends: " << ends->var << (ends->scan ? "" : ", bound before");
+    }
+    if (!range_list.empty()) {
+        os << ", range steps: " << range_list;
     }
     os << ")\n";
     if (ends && ends->scan) {

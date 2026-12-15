@@ -36,6 +36,18 @@ public:
         return pattern_size == 1;
     }
 
+    // node, (edge, direction, node)*
+    const std::vector<VarId>& get_vars() const
+    {
+        return variables_in_pattern;
+    }
+
+    // MATCH COLLAPSE: whether the pattern starts with an edge, which joins the edge on its left
+    bool starts_with_edge() const
+    {
+        return pattern_size > 1 && off_path_vars.count(variables_in_pattern.front());
+    }
+
     void print(std::ostream& os, int indent = 0, bool stats = false) override;
 
 private:
