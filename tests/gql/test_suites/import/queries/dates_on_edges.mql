@@ -1,0 +1,4 @@
+MATCH (x)-[e]-(y)
+WHERE x.name < y.name
+RETURN x.name AS src, y.name AS dst, PROPERTIES(e) AS props
+ORDER BY src, dst

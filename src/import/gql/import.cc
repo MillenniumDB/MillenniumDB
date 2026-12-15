@@ -261,7 +261,7 @@ void OnDiskImport::add_node_prop_datatype()
     }
 }
 
-// returns ObjectId::NULL_ID if invalid
+// returns ObjectId::NULL_ID if invalid. It edits the token where it lies, so it is called once
 uint64_t OnDiskImport::get_datatype_value_id()
 {
     // we have something like: `datatype("string")`
@@ -427,10 +427,14 @@ void OnDiskImport::add_edge_label()
 
 void OnDiskImport::add_edge_prop_datatype()
 {
-    get_datatype_value_id();
-    auto key_id = get_edge_key_id();
     uint64_t value_id = get_datatype_value_id();
-    edge_properties.push_back({ id1, key_id, value_id });
+
+    if (value_id == ObjectId::NULL_ID) {
+        return;
+    }
+
+    auto key_id = get_edge_key_id();
+    edge_properties.push_back({ edge_id, key_id, value_id });
 }
 
 void OnDiskImport::add_edge_prop_string()
