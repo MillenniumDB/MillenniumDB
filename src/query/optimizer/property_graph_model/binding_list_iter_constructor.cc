@@ -534,20 +534,7 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
         const auto& mode = op_graph_pattern.mode;
         const bool one_per_pair = mode.one_path_per_pair();
         const bool shortest = one_per_pair && mode.selector != PathMode::ANY;
-        const bool restricted = mode.restrictor == PathMode::TRAIL || mode.restrictor == PathMode::ACYCLIC
-                             || mode.restrictor == PathMode::SIMPLE;
-
-        // ALL, which is the default, wants every path that keeps the restrictor, and every walk
-        // when there is none. With a restrictor, what any other selector keeps of a pair is some
-        // of those paths, so they are listed too. Without one, the selectors but ANY, ANY SHORTEST
-        // and SHORTEST 1 go on from an element only the first time it is reached
-        restrictor = PathMode::DEFAULT;
-        if (mode.selector == PathMode::ALL) {
-            restrictor = mode.restrictor == PathMode::DEFAULT ? PathMode::WALK : mode.restrictor;
-        } else if (restricted) {
-            restrictor = mode.restrictor;
-        }
-        const bool per_pair = mode.selects_per_pair();
+        const bool per_pair = op_graph_pattern.selects_per_pair();
 
         one_per_pair_selector = per_pair;
         quantifier_or_union_depth = 0;
@@ -556,6 +543,18 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
         endpoints_read_by_filters.clear();
         const auto* conditions = std::exchange(where_over_pattern, nullptr);
         pattern_route = PatternRoute::of(op_graph_pattern, vars_before_pattern, conditions_read(conditions));
+
+        // ALL, which is the default, wants every path that keeps the restrictor, and every walk
+        // when there is none. With a restrictor, what any other selector keeps of a pair is some
+        // of those paths, so they are listed too. Without one, so are the walks that a selector
+        // chooses from when they are finitely many (PatternRoute::walks). Else a quantifier goes
+        // on from an element only the first time it is reached
+        restrictor = PathMode::DEFAULT;
+        if (mode.restricted()) {
+            restrictor = mode.restrictor;
+        } else if (pattern_route.walks) {
+            restrictor = PathMode::WALK;
+        }
 
         op_graph_pattern.op->accept_visitor(*this);
 

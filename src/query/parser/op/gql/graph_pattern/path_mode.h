@@ -35,13 +35,10 @@ public:
             && (selector == ANY || selector == ANY_SHORTEST || selector == SHORTEST_PATH_COUNT);
     }
 
-    // The selectors that keep some paths of each pair: those above, and every selector but ALL
-    // under TRAIL, ACYCLIC or SIMPLE, where every path is listed. Without a restrictor the others
-    // go on from an element only the first time it is reached
-    bool selects_per_pair() const
+    // TRAIL, ACYCLIC and SIMPLE: the iterators list every path that keeps the restrictor
+    bool restricted() const
     {
-        const bool restricted = restrictor == TRAIL || restrictor == ACYCLIC || restrictor == SIMPLE;
-        return one_path_per_pair() || (selector != ALL && restricted);
+        return restrictor == TRAIL || restrictor == ACYCLIC || restrictor == SIMPLE;
     }
 
     std::ostream& print_to_ostream(std::ostream& os, int indent = 0) const

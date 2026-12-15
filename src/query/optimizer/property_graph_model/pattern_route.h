@@ -16,7 +16,9 @@ class OpLinearPattern;
 // PatternSearch finds them when the pattern has a quantifier and can be searched by state: no
 // TRAIL, ACYCLIC or SIMPLE, no variable that the pattern binds in two of its linear patterns, and
 // no condition over the pattern that reads more of the path than its two ends. The iterators list
-// the paths of any other pattern, and PathsPerPair keeps what the selector asks of each pair
+// the paths of any other pattern, and PathsPerPair keeps what the selector asks of each pair, from
+// every path listed: see walks. Over walks with an unbounded quantifier, ALL SHORTEST, SHORTEST k,
+// SHORTEST k GROUP and ANY k get what the quantifier finds, and no PathsPerPair
 struct PatternRoute {
     // What the conditions over the pattern read: those that ExtractExprs did not leave inside it
     struct Conditions {
@@ -28,6 +30,12 @@ struct PatternRoute {
 
     // PatternSearch answers the pattern
     bool search = false;
+
+    // Without TRAIL, ACYCLIC or SIMPLE, the iterators list every walk: under ALL, and where a
+    // selector keeps some paths of each pair from those listed and every quantifier has an upper
+    // bound. Else a quantifier goes on from an element only the first time it is reached, with
+    // the fewest iterations, which is not always with the fewest edges
+    bool walks = false;
 
     // The first linear pattern of the path, if it is outside quantifiers and unions: the one that
     // the planner may split at its first node

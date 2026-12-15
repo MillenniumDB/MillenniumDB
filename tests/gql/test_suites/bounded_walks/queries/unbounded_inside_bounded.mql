@@ -1,0 +1,2 @@
+MATCH ALL SHORTEST (a {name:"t"}) ( -[:E]-> | ( -[:E]-> (-[:E]->)+ ) ){1,2} (b)
+RETURN DISTINCT b.name

@@ -77,7 +77,7 @@ public:
         std::set<VarId> res;
         for (auto& pattern : patterns) {
             auto graph_pattern = dynamic_cast<const OpGraphPattern*>(pattern.get());
-            if (graph_pattern == nullptr || !graph_pattern->mode.selects_per_pair()) {
+            if (graph_pattern == nullptr || !graph_pattern->selects_per_pair()) {
                 continue;
             }
             auto vars = graph_pattern->get_all_vars();

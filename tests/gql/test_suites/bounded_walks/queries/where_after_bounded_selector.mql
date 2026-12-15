@@ -1,0 +1,2 @@
+MATCH SHORTEST 2 (a {name:"s"})-[]->(m) (-[]->){0,3} (b {name:"t"}) WHERE m.name = "c"
+RETURN count(*)

@@ -62,6 +62,7 @@ TEST_SUITES: list[str] = [
     "trail",
     "bound_hub",
     "selector",
+    "bounded_walks",
 ]
 
 # Tests with the following query files fill be ignored
