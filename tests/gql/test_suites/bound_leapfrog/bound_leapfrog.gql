@@ -207,6 +207,7 @@ Y1 :N name:"y1"
 Y2 :N name:"y2"
 Y3 :N name:"y3"
 Y4 :N name:"y4"
+W :N name:"w"
 H->X0 :E
 H->X10 :E
 H->X20 :E
@@ -488,3 +489,6 @@ S0->X2 :E
 S1->X3 :E
 S2->Y0 :E
 S2->X199 :E
+W->X3 :E
+X4->W :E
+W~X5 :U

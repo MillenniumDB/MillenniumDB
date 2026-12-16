@@ -28,6 +28,7 @@
 #include "query/executor/binding_iter/set_variable_value.h"
 #include "query/executor/binding_iter/single_result_binding_iter.h"
 #include "query/executor/binding_iter/slice.h"
+#include "query/executor/binding_iter/union.h"
 #include "query/optimizer/plan/join_order/greedy_optimizer.h"
 #include "query/optimizer/plan/join_order/leapfrog_optimizer.h"
 #include "query/optimizer/plan/join_order/selinger_optimizer.h"
@@ -180,15 +181,59 @@ bool many_bind(const std::vector<std::unique_ptr<Plan>>& plans)
     return false;
 }
 
-// The plans joined by leapfrog where a property scan of more than few rows binds a variable: the
-// scan is intersected with the edges of the nodes it meets, where nested loops read every edge of a
-// busy node, or the whole scan for each row. The variables go in the order of their plans' costs,
-// which needs nothing bound: the order that seeks to choose made chains of edges slower. nullptr
-// where a plan has no leapfrog iterator
-std::unique_ptr<BindingIter> leapfrog_iter(const std::vector<std::unique_ptr<Plan>>& plans)
+// The forms of the plan of an edge of any direction, -[e]-, or of either direction, <-[e]->: the
+// plans whose union it is (see AnyDirectionEdgePlan::forms). None for any other plan
+std::vector<std::unique_ptr<Plan>> edge_forms(const Plan& plan)
 {
-    if (!many_bind(plans)) {
-        return nullptr;
+    if (auto any = dynamic_cast<const AnyDirectionEdgePlan*>(&plan)) {
+        return any->forms();
+    }
+    if (auto either = dynamic_cast<const DirectedLeftRightEdgePlan*>(&plan)) {
+        return either->forms();
+    }
+    return {};
+}
+
+// At most this many edges of a linear pattern are joined as the union of their forms: two edges of
+// any direction make nine joins
+constexpr int UNION_EDGES = 2;
+
+// The plans joined by leapfrog (see leapfrog_iter). The plan of an edge of any or of either
+// direction has no leapfrog iterator, as its scans are a union of indexes, but its forms have: the
+// plans are joined once for each form, by leapfrog where they can be and else in the greedy order
+// from `first`, as the caller would. nullptr where no form is joined by leapfrog, so that the
+// caller keeps its greedy order, and where a plan has no leapfrog iterator
+std::unique_ptr<BindingIter> leapfrog_join_forms(
+    const std::vector<std::unique_ptr<Plan>>& plans,
+    std::optional<size_t> first,
+    int union_edges
+)
+{
+    for (size_t i = 0; union_edges > 0 && i < plans.size(); i++) {
+        auto forms = edge_forms(*plans[i]);
+        if (forms.empty()) {
+            continue;
+        }
+        std::vector<std::unique_ptr<BindingIter>> iters;
+        bool leapfrog = false;
+        for (auto& form : forms) {
+            // the form in the place of the edge's plan, so `first` names the same plan
+            std::vector<std::unique_ptr<Plan>> alternative;
+            for (size_t j = 0; j < plans.size(); j++) {
+                alternative.push_back(j == i ? std::move(form) : plans[j]->clone());
+            }
+            auto iter = leapfrog_join_forms(alternative, first, union_edges - 1);
+            if (iter == nullptr) {
+                iter = checks_first(alternative, first)->get_binding_iter();
+            } else {
+                leapfrog = true;
+            }
+            iters.push_back(std::move(iter));
+        }
+        if (!leapfrog) {
+            return nullptr;
+        }
+        return std::make_unique<Union>(std::move(iters));
     }
     auto iter = LeapfrogOptimizer::try_get_iter_with_assigned(plans);
     if (iter == nullptr) {
@@ -201,6 +246,20 @@ std::unique_ptr<BindingIter> leapfrog_iter(const std::vector<std::unique_ptr<Pla
         }
     }
     return iter;
+}
+
+// The plans joined by leapfrog where a property scan of more than few rows binds a variable: the
+// scan is intersected with the edges of the nodes it meets, where nested loops read every edge of a
+// busy node, or the whole scan for each row. The variables go in the order of their plans' costs,
+// which needs nothing bound: the order that seeks to choose made chains of edges slower. `first` is
+// where the caller's greedy order starts. nullptr where they are not joined by leapfrog
+std::unique_ptr<BindingIter>
+    leapfrog_iter(const std::vector<std::unique_ptr<Plan>>& plans, std::optional<size_t> first)
+{
+    if (!many_bind(plans)) {
+        return nullptr;
+    }
+    return leapfrog_join_forms(plans, first, UNION_EDGES);
 }
 
 // The part of a linear pattern from its first node to its first element after that node that is
@@ -1054,9 +1113,10 @@ void PathBindingIterConstructor::visit(OpLinearPattern& op_linear_pattern)
 
         // the rest starts at the node, as a linear pattern does that is not the first of its path
         set_inputs({ first_var });
-        auto rest_iter = leapfrog_iter(base_plans);
+        const auto rest_first = few_first(base_plans);
+        auto rest_iter = leapfrog_iter(base_plans, rest_first);
         if (rest_iter == nullptr) {
-            rest_iter = checks_first(base_plans, few_first(base_plans))->get_binding_iter();
+            rest_iter = checks_first(base_plans, rest_first)->get_binding_iter();
         }
         auto rest = std::make_unique<LinearPatternPath>(std::move(rest_iter), std::move(linear_pattern_vars));
         rest->set_outer_vars(std::move(outer_vars));
@@ -1068,7 +1128,7 @@ void PathBindingIterConstructor::visit(OpLinearPattern& op_linear_pattern)
         return;
     }
 
-    tmp_iter = leapfrog_iter(base_plans);
+    tmp_iter = leapfrog_iter(base_plans, first_plan);
     if (tmp_iter == nullptr) {
         tmp_iter = checks_first(base_plans, first_plan)->get_binding_iter();
     }

@@ -8,6 +8,7 @@
 #include "query/executor/binding_iter/edge_lookup.h"
 #include "query/executor/binding_iter/index_scan.h"
 #include "query/executor/binding_iter/union.h"
+#include "query/optimizer/property_graph_model/plan/directed_edge_plan.h"
 
 using namespace GQL;
 
@@ -168,4 +169,36 @@ void DirectedLeftRightEdgePlan::print(std::ostream& os, int indent) const
     os << ", to: " << to;
     os << ", edge: " << edge;
     os << ")";
+}
+
+std::vector<std::unique_ptr<Plan>> DirectedLeftRightEdgePlan::forms() const
+{
+    // what is bound before this plan stays bound in its forms
+    std::set<VarId> bound;
+    if (from_assigned && from.is_var()) {
+        bound.insert(from.get_var());
+    }
+    if (to_assigned && to.is_var()) {
+        bound.insert(to.get_var());
+    }
+    if (edge_assigned && edge.is_var()) {
+        bound.insert(edge.get_var());
+    }
+    std::vector<std::unique_ptr<Plan>> result;
+    result.push_back(
+        std::make_unique<DirectedEdgePlan>(edge, from, to, direction_var, ObjectId(ObjectId::DIRECTION_RIGHT))
+    );
+    if (from != to) {
+        result.push_back(std::make_unique<DirectedEdgePlan>(
+            edge,
+            to,
+            from,
+            direction_var,
+            ObjectId(ObjectId::DIRECTION_LEFT)
+        ));
+    }
+    for (auto& plan : result) {
+        plan->set_input_vars(bound);
+    }
+    return result;
 }

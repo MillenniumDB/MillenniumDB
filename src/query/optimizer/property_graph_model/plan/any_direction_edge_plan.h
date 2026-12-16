@@ -45,6 +45,12 @@ public:
 
     void print(std::ostream& os, int indent) const override;
 
+    // The plans whose union this plan is, with the same elements bound: those of the edge pointing
+    // right, (from)-[edge]->(to), and left, (from)<-[edge]-(to), unless both ends are one variable,
+    // as both would then read the same loops; and undirected, (from)~[edge]~(to), where the graph
+    // has an undirected edge. Unlike this plan, the directed ones have leapfrog iterators
+    std::vector<std::unique_ptr<Plan>> forms() const;
+
 private:
     Id edge;
     Id from;
