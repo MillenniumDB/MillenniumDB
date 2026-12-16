@@ -87,7 +87,7 @@ std::unique_ptr<PathBinding> LinearPatternPath::next()
     auto path = std::make_unique<PathBinding>();
     path->elements.reserve(pattern_size); // every element has a variable in the pattern
     auto push_node = [&](size_t i) {
-        if (!off_path_vars.count(variables_in_pattern[i])) {
+        if (off_path_at.empty() || !off_path_at[i]) {
             path->push_right(node_at(i), variables_in_pattern[i]);
         }
     };
@@ -116,6 +116,10 @@ void LinearPatternPath::set_outer_vars(std::set<VarId>&& vars)
 void LinearPatternPath::set_off_path_vars(std::set<VarId>&& vars)
 {
     off_path_vars = std::move(vars);
+    off_path_at.assign(pattern_size, 0);
+    for (size_t i = 0; i < pattern_size; i++) {
+        off_path_at[i] = off_path_vars.count(variables_in_pattern[i]) != 0;
+    }
 }
 
 void LinearPatternPath::set_edge_join_iter(std::unique_ptr<BindingIter>&& iter)

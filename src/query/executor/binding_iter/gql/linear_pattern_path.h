@@ -57,6 +57,9 @@ private:
     const uint64_t pattern_size;
     std::set<VarId> outer_vars;
     std::set<VarId> off_path_vars;
+    // off_path_vars by position in variables_in_pattern, read by next() for each node; empty
+    // until set_off_path_vars, when no variable is off the path
+    std::vector<char> off_path_at;
     Binding* parent_binding;
 
     // set by an edge·edge join: the pattern must start with this edge
