@@ -24,9 +24,10 @@ namespace GQL {
 // the fewest edges; under ALL SHORTEST and SHORTEST k GROUP those whose number of edges is one of
 // the k least.
 //
-// It is exact when the iterators list every path: with TRAIL, ACYCLIC or SIMPLE, and without a
-// quantifier. Else a quantifier goes on from an element only the first time it is reached, which
-// is with the fewest iterations and not always the fewest edges.
+// It is exact when the iterators list every path: with TRAIL, ACYCLIC or SIMPLE, and over walks
+// when every quantifier has an upper bound (PatternRoute::walks). Else, over walks with an
+// unbounded quantifier, a quantifier goes on from an element only the first time it is reached,
+// which is with the fewest iterations and not always the fewest edges.
 class PathsPerPair : public BindingIter {
 public:
     // What a selector keeps of the rows of a pair: at most paths rows, of those whose number of

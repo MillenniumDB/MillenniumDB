@@ -1,0 +1,2 @@
+MATCH ANY SHORTEST (a {name:"t"}) (-[]->)+ (m) (-[]->){0,1} (m)
+RETURN DISTINCT m.name

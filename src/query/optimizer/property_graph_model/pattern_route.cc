@@ -134,8 +134,7 @@ PatternRoute PatternRoute::of(
     // With a restrictor, what can follow a path depends on what the path has used, not on its
     // state. Without a quantifier the iterators list every path, at no more cost
     const auto& mode = pattern.mode;
-    const bool restricted = mode.restrictor == PathMode::TRAIL || mode.restrictor == PathMode::ACYCLIC
-                         || mode.restrictor == PathMode::SIMPLE;
+    const bool restricted = mode.restricted();
     route.search = mode.one_path_per_pair() && !restricted && walk.has_quantifier && walk.by_state;
 
     // A condition over the pattern filters rows. After the search there is one row for each pair,
@@ -149,6 +148,11 @@ PatternRoute PatternRoute::of(
             route.search = false;
         }
     }
+
+    // Off the search, a selector chooses from the paths that the iterators list: every walk, when
+    // the pattern is bounded and so has finitely many
+    const bool selects = !route.search && pattern.selects_per_pair() && pattern.bounded();
+    route.walks = !restricted && (mode.selector == PathMode::ALL || selects);
     return route;
 }
 } // namespace GQL

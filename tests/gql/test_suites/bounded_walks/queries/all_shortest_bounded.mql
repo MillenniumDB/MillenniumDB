@@ -1,0 +1,2 @@
+MATCH p = ALL SHORTEST (a {name:"s"}) (-[]->){1,4} (b {name:"t"})
+RETURN p

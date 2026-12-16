@@ -1,0 +1,2 @@
+MATCH p = SHORTEST 2 GROUPS (a {name:"s"}) (-[]->){1,4} (b {name:"t"})
+RETURN p

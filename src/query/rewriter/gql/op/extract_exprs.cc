@@ -133,7 +133,7 @@ std::unique_ptr<Expr> move_to_first_nodes(std::unique_ptr<Expr> expr, OpGraphPat
     }
     for (auto& pattern : pattern_list.patterns) {
         auto graph_pattern = dynamic_cast<OpGraphPattern*>(pattern.get());
-        if (graph_pattern == nullptr || !graph_pattern->mode.selects_per_pair()) {
+        if (graph_pattern == nullptr || !graph_pattern->selects_per_pair()) {
             continue;
         }
         auto node = first_node(*graph_pattern);

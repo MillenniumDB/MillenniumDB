@@ -1,0 +1,2 @@
+MATCH SHORTEST 2 (a {name:"s"})-[]->(m)-[]->(b {name:"t"})
+RETURN b.name

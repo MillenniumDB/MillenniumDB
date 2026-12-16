@@ -1,0 +1,27 @@
+S :N name:"s"
+A :N name:"a"
+B :N name:"b"
+E :N name:"e"
+C :N name:"c"
+D :N name:"d"
+X :N name:"x"
+Y :N name:"y"
+T :N name:"t"
+U :N name:"u"
+W :N name:"w"
+S->A :E
+A->T :E
+S->B :E
+B->T :E
+S->E :E
+E->T :E
+S->C :F
+C->D :F
+D->T :E
+D->X :F
+X->T :E
+S->Y :E
+Y->X :E
+T->U :E
+U->W :E
+W->U :E
