@@ -3,8 +3,14 @@
 #include <cstring>
 #include <iomanip>
 
+#include "macros/count_zeros.h"
 #include "query/query_context.h"
 #include "system/buffer_manager.h"
+
+// search_index reads the bytes of a column as a little-endian number
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+#error "BPlusTreeLeaf<N>::search_index needs a little-endian machine"
+#endif
 
 using namespace std;
 
@@ -566,38 +572,47 @@ uint_fast32_t BPlusTreeLeaf<N>::search_index(const Record<N>& record) const noex
 {
     int_fast32_t from = 0;
     int_fast32_t to = static_cast<int_fast32_t>(*value_count) - 1;
-    Record<N> search_record;
-    set_redundant_record(search_record);
+    // the bytes that every record of the leaf shares, the others zero, and the positions of the
+    // bytes that each record keeps, read once for the search
+    Record<N> shared {};
+    set_redundant_record(shared);
+    static_assert(N * sizeof(uint64_t) < 64);
+    constexpr uint64_t record_bytes = (uint64_t(1) << (N * sizeof(uint64_t))) - 1;
+    const uint64_t kept_bytes = ~redundant_bitset.to_ullong() & record_bytes;
+    const size_t width = N * sizeof(uint64_t) - redundant_count;
+    // -1, 0 or 1 as `record` is smaller than, equal to or greater than the record at pos, whose
+    // columns are rebuilt one at a time in a register, as far as the comparison goes, where
+    // update_record rebuilt the whole record in memory at each probe
+    const auto compare_at = [&](uint_fast32_t pos) {
+        const uint8_t* current_record = records + pos * width;
+        for (size_t i = 0; i < N; i++) {
+            uint64_t column = shared[i];
+            for (uint64_t bytes = (kept_bytes >> (8 * i)) & 0xFF; bytes != 0; bytes &= bytes - 1) {
+                column |= uint64_t(*current_record++) << (8 * MDB_COUNT_TRAILING_ZEROS_64(bytes));
+            }
+            if (record[i] != column) {
+                return record[i] < column ? -1 : 1;
+            }
+        }
+        return 0;
+    };
 search_index_begin:
     if (from < to) {
         auto middle = (from + to) / 2;
-        update_record(middle, search_record);
-
-        for (size_t i = 0; i < N; i++) {
-            if (record[i] < search_record[i]) { // record is smaller
-                to = middle - 1;
-                goto search_index_begin;
-            } else if (record[i] > search_record[i]) { // record is greater
-                from = middle + 1;
-                goto search_index_begin;
-            }
+        const auto cmp = compare_at(middle);
+        if (cmp < 0) { // record is smaller
+            to = middle - 1;
+            goto search_index_begin;
+        } else if (cmp > 0) { // record is greater
+            from = middle + 1;
+            goto search_index_begin;
         }
         // record is equal
         return middle;
     }
 
     // from >= to
-    update_record(from, search_record);
-
-    for (size_t i = 0; i < N; ++i) {
-        if (record[i] < search_record[i]) {
-            return from;
-        } else if (record[i] > search_record[i]) {
-            return from + 1;
-        }
-        // continue if they were equal
-    }
-    return from;
+    return compare_at(from) > 0 ? from + 1 : from;
 }
 
 template<std::size_t N>
