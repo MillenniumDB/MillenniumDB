@@ -8,6 +8,7 @@
 #include "query/executor/binding_iter/edge_direction_right.h"
 #include "query/executor/binding_iter/edge_lookup.h"
 #include "query/executor/binding_iter/index_scan.h"
+#include "query/optimizer/property_graph_model/plan/leapfrog_columns.h"
 
 using namespace GQL;
 
@@ -111,12 +112,21 @@ std::unique_ptr<BindingIter> DirectedEdgePlan::add_direction_iter(std::unique_pt
 }
 
 bool DirectedEdgePlan::get_leapfrog_iter(
-    std::vector<std::unique_ptr<LeapfrogIter>>& /* leapfrog_iters */,
-    std::vector<VarId>& /* var_order */,
-    uint_fast32_t& /* enumeration_level */
+    std::vector<std::unique_ptr<LeapfrogIter>>& leapfrog_iters,
+    std::vector<VarId>& var_order,
+    uint_fast32_t& enumeration_level
 ) const
 {
-    return false;
+    // a loop has one variable in two columns: it is read from equal_d_edge, in the greedy order
+    if (from == to) {
+        return false;
+    }
+    const auto f = leapfrog_place(from, from_assigned, var_order, enumeration_level);
+    const auto t = leapfrog_place(to, to_assigned, var_order, enumeration_level);
+    const auto e = leapfrog_place(edge, edge_assigned, var_order, enumeration_level);
+    return add_leapfrog_iter(leapfrog_iters, *gql_model.from_to_edge, { from, to, edge }, { f, t, e })
+        || add_leapfrog_iter(leapfrog_iters, *gql_model.to_from_edge, { to, from, edge }, { t, f, e })
+        || add_leapfrog_iter(leapfrog_iters, *gql_model.edge_from_to, { edge, from, to }, { e, f, t });
 }
 
 void DirectedEdgePlan::print(std::ostream& os, int indent) const

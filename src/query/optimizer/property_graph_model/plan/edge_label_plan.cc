@@ -2,6 +2,7 @@
 
 #include "graph_models/gql/gql_model.h"
 #include "query/executor/binding_iter/index_scan.h"
+#include "query/optimizer/property_graph_model/plan/leapfrog_columns.h"
 
 using namespace GQL;
 
@@ -73,12 +74,14 @@ std::unique_ptr<BindingIter> EdgeLabelPlan::get_binding_iter() const
 }
 
 bool EdgeLabelPlan::get_leapfrog_iter(
-    std::vector<std::unique_ptr<LeapfrogIter>>& /* leapfrog_iters */,
-    std::vector<VarId>& /* var_order */,
-    uint_fast32_t& /* enumeration_level */
+    std::vector<std::unique_ptr<LeapfrogIter>>& leapfrog_iters,
+    std::vector<VarId>& var_order,
+    uint_fast32_t& enumeration_level
 ) const
 {
-    return false;
+    // the label is a constant
+    const auto e = leapfrog_place(edge, edge_assigned, var_order, enumeration_level);
+    return add_leapfrog_iter(leapfrog_iters, *gql_model.label_edge, { label, edge }, { -1, e });
 }
 
 void EdgeLabelPlan::print(std::ostream& os, int indent) const

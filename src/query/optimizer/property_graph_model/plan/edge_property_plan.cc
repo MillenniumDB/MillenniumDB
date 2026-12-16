@@ -4,6 +4,9 @@
 
 #include "graph_models/gql/gql_model.h"
 #include "query/executor/binding_iter/index_scan.h"
+#include "query/optimizer/property_graph_model/plan/leapfrog_columns.h"
+
+using namespace GQL;
 
 EdgePropertyPlan::EdgePropertyPlan(Id object, Id key, Id value) :
     object(object),
@@ -87,12 +90,15 @@ std::unique_ptr<BindingIter> EdgePropertyPlan::get_binding_iter() const
 }
 
 bool EdgePropertyPlan::get_leapfrog_iter(
-    std::vector<std::unique_ptr<LeapfrogIter>>& /* leapfrog_iters */,
-    std::vector<VarId>& /* var_order */,
-    uint_fast32_t& /* enumeration_level */
+    std::vector<std::unique_ptr<LeapfrogIter>>& leapfrog_iters,
+    std::vector<VarId>& var_order,
+    uint_fast32_t& enumeration_level
 ) const
 {
-    return false;
+    // the key and the value are constants
+    const auto& index = *gql_model.key_value_edge;
+    const auto o = leapfrog_place(object, object_assigned, var_order, enumeration_level);
+    return add_leapfrog_iter(leapfrog_iters, index, { key, value, object }, { -1, -1, o });
 }
 
 void EdgePropertyPlan::print(std::ostream& os, int indent) const

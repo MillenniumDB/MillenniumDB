@@ -1,0 +1,3 @@
+MATCH (h {name:"h"})
+MATCH (h)-[f]->(x {k:1})-[e]->(x)
+RETURN x.name AS x
