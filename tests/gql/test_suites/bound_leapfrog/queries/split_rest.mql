@@ -1,0 +1,2 @@
+MATCH ANY (a {k:2})-[e]->(x {k:1})
+RETURN a.name AS a, x.name AS x

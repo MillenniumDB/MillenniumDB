@@ -32,6 +32,12 @@ public:
     double estimate_cost() const override;
     double estimate_output_size() const override;
 
+    // whether the edge is bound before the plan, which then reads at most one row in each direction
+    bool edge_is_bound() const
+    {
+        return edge_assigned;
+    }
+
     std::set<VarId> get_vars() const override;
     void set_input_vars(const std::set<VarId>& input_vars) override;
 
@@ -44,6 +50,12 @@ public:
     ) const override;
 
     void print(std::ostream& os, int indent) const override;
+
+    // The plans whose union this plan is, with the same elements bound: those of the edge pointing
+    // right, (from)-[edge]->(to), and left, (from)<-[edge]-(to), unless both ends are one variable,
+    // as both would then read the same loops; and undirected, (from)~[edge]~(to), where the graph
+    // has an undirected edge. Unlike this plan, the directed ones have leapfrog iterators
+    std::vector<std::unique_ptr<Plan>> forms() const;
 
 private:
     Id edge;

@@ -1,0 +1,3 @@
+MATCH (h {name:"h"})-[e]->(y)
+MATCH (z {name:"h"})-[e:T {w:1}]->(x {k:1})
+RETURN x.name AS x

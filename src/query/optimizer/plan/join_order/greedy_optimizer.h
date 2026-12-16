@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <vector>
 
 #include "query/optimizer/plan/plan.h"
 
@@ -14,4 +15,8 @@ public:
         const std::vector<std::unique_ptr<Plan>>& base_plans,
         std::optional<size_t> first = std::nullopt
     );
+
+    // firsts: the base plans to start from, in this order, before the greedy choice of the others
+    static std::unique_ptr<Plan>
+        get_plan(const std::vector<std::unique_ptr<Plan>>& base_plans, const std::vector<size_t>& firsts);
 };

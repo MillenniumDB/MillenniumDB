@@ -32,6 +32,12 @@ public:
     double estimate_cost() const override;
     double estimate_output_size() const override;
 
+    // whether the edge is bound before the plan, which then reads at most one row in each direction
+    bool edge_is_bound() const
+    {
+        return edge_assigned;
+    }
+
     std::set<VarId> get_vars() const override;
     void set_input_vars(const std::set<VarId>& input_vars) override;
 

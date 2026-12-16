@@ -2,6 +2,9 @@
 
 #include "graph_models/gql/gql_model.h"
 #include "query/executor/binding_iter/index_scan.h"
+#include "query/optimizer/property_graph_model/plan/leapfrog_columns.h"
+
+using namespace GQL;
 
 NodeLabelPlan::NodeLabelPlan(const NodeLabelPlan& other) :
     node(other.node),
@@ -71,12 +74,14 @@ std::unique_ptr<BindingIter> NodeLabelPlan::get_binding_iter() const
 }
 
 bool NodeLabelPlan::get_leapfrog_iter(
-    std::vector<std::unique_ptr<LeapfrogIter>>& /* leapfrog_iters */,
-    std::vector<VarId>& /* var_order */,
-    uint_fast32_t& /* enumeration_level */
+    std::vector<std::unique_ptr<LeapfrogIter>>& leapfrog_iters,
+    std::vector<VarId>& var_order,
+    uint_fast32_t& enumeration_level
 ) const
 {
-    return false;
+    // the label is a constant
+    const auto n = leapfrog_place(node, node_assigned, var_order, enumeration_level);
+    return add_leapfrog_iter(leapfrog_iters, *gql_model.label_node, { label, node }, { -1, n });
 }
 
 void NodeLabelPlan::print(std::ostream& os, int indent) const

@@ -1,0 +1,494 @@
+H :Hub name:"h"
+X0 :N :L name:"x0" k:1
+X1 :N name:"x1" k:1
+X2 :N name:"x2" k:1
+X3 :N name:"x3" k:1
+X4 :N :L name:"x4" k:1
+X5 :N name:"x5" k:1
+X6 :N name:"x6" k:1
+X7 :N name:"x7" k:1
+X8 :N :L name:"x8" k:1
+X9 :N name:"x9" k:1
+X10 :N name:"x10" k:1
+X11 :N name:"x11" k:1
+X12 :N :L name:"x12" k:1
+X13 :N name:"x13" k:1
+X14 :N name:"x14" k:1
+X15 :N name:"x15" k:1
+X16 :N :L name:"x16" k:1
+X17 :N name:"x17" k:1
+X18 :N name:"x18" k:1
+X19 :N name:"x19" k:1
+X20 :N :L name:"x20" k:1
+X21 :N name:"x21" k:1
+X22 :N name:"x22" k:1
+X23 :N name:"x23" k:1
+X24 :N :L name:"x24" k:1
+X25 :N name:"x25" k:1
+X26 :N name:"x26" k:1
+X27 :N name:"x27" k:1
+X28 :N :L name:"x28" k:1
+X29 :N name:"x29" k:1
+X30 :N name:"x30" k:1
+X31 :N name:"x31" k:1
+X32 :N :L name:"x32" k:1
+X33 :N name:"x33" k:1
+X34 :N name:"x34" k:1
+X35 :N name:"x35" k:1
+X36 :N :L name:"x36" k:1
+X37 :N name:"x37" k:1
+X38 :N name:"x38" k:1
+X39 :N name:"x39" k:1
+X40 :N :L name:"x40" k:1
+X41 :N name:"x41" k:1
+X42 :N name:"x42" k:1
+X43 :N name:"x43" k:1
+X44 :N :L name:"x44" k:1
+X45 :N name:"x45" k:1
+X46 :N name:"x46" k:1
+X47 :N name:"x47" k:1
+X48 :N :L name:"x48" k:1
+X49 :N name:"x49" k:1
+X50 :N name:"x50" k:1
+X51 :N name:"x51" k:1
+X52 :N :L name:"x52" k:1
+X53 :N name:"x53" k:1
+X54 :N name:"x54" k:1
+X55 :N name:"x55" k:1
+X56 :N :L name:"x56" k:1
+X57 :N name:"x57" k:1
+X58 :N name:"x58" k:1
+X59 :N name:"x59" k:1
+X60 :N :L name:"x60" k:1
+X61 :N name:"x61" k:1
+X62 :N name:"x62" k:1
+X63 :N name:"x63" k:1
+X64 :N :L name:"x64" k:1
+X65 :N name:"x65" k:1
+X66 :N name:"x66" k:1
+X67 :N name:"x67" k:1
+X68 :N :L name:"x68" k:1
+X69 :N name:"x69" k:1
+X70 :N name:"x70" k:1
+X71 :N name:"x71" k:1
+X72 :N :L name:"x72" k:1
+X73 :N name:"x73" k:1
+X74 :N name:"x74" k:1
+X75 :N name:"x75" k:1
+X76 :N :L name:"x76" k:1
+X77 :N name:"x77" k:1
+X78 :N name:"x78" k:1
+X79 :N name:"x79" k:1
+X80 :N :L name:"x80" k:1
+X81 :N name:"x81" k:1
+X82 :N name:"x82" k:1
+X83 :N name:"x83" k:1
+X84 :N :L name:"x84" k:1
+X85 :N name:"x85" k:1
+X86 :N name:"x86" k:1
+X87 :N name:"x87" k:1
+X88 :N :L name:"x88" k:1
+X89 :N name:"x89" k:1
+X90 :N name:"x90" k:1
+X91 :N name:"x91" k:1
+X92 :N :L name:"x92" k:1
+X93 :N name:"x93" k:1
+X94 :N name:"x94" k:1
+X95 :N name:"x95" k:1
+X96 :N :L name:"x96" k:1
+X97 :N name:"x97" k:1
+X98 :N name:"x98" k:1
+X99 :N name:"x99" k:1
+X100 :N :L name:"x100" k:1
+X101 :N name:"x101" k:1
+X102 :N name:"x102" k:1
+X103 :N name:"x103" k:1
+X104 :N :L name:"x104" k:1
+X105 :N name:"x105" k:1
+X106 :N name:"x106" k:1
+X107 :N name:"x107" k:1
+X108 :N :L name:"x108" k:1
+X109 :N name:"x109" k:1
+X110 :N name:"x110" k:1
+X111 :N name:"x111" k:1
+X112 :N :L name:"x112" k:1
+X113 :N name:"x113" k:1
+X114 :N name:"x114" k:1
+X115 :N name:"x115" k:1
+X116 :N :L name:"x116" k:1
+X117 :N name:"x117" k:1
+X118 :N name:"x118" k:1
+X119 :N name:"x119" k:1
+X120 :N :L name:"x120" k:1
+X121 :N name:"x121" k:1
+X122 :N name:"x122" k:1
+X123 :N name:"x123" k:1
+X124 :N :L name:"x124" k:1
+X125 :N name:"x125" k:1
+X126 :N name:"x126" k:1
+X127 :N name:"x127" k:1
+X128 :N :L name:"x128" k:1
+X129 :N name:"x129" k:1
+X130 :N name:"x130" k:1
+X131 :N name:"x131" k:1
+X132 :N :L name:"x132" k:1
+X133 :N name:"x133" k:1
+X134 :N name:"x134" k:1
+X135 :N name:"x135" k:1
+X136 :N :L name:"x136" k:1
+X137 :N name:"x137" k:1
+X138 :N name:"x138" k:1
+X139 :N name:"x139" k:1
+X140 :N :L name:"x140" k:1
+X141 :N name:"x141" k:1
+X142 :N name:"x142" k:1
+X143 :N name:"x143" k:1
+X144 :N :L name:"x144" k:1
+X145 :N name:"x145" k:1
+X146 :N name:"x146" k:1
+X147 :N name:"x147" k:1
+X148 :N :L name:"x148" k:1
+X149 :N name:"x149" k:1
+X150 :N name:"x150" k:1
+X151 :N name:"x151" k:1
+X152 :N :L name:"x152" k:1
+X153 :N name:"x153" k:1
+X154 :N name:"x154" k:1
+X155 :N name:"x155" k:1
+X156 :N :L name:"x156" k:1
+X157 :N name:"x157" k:1
+X158 :N name:"x158" k:1
+X159 :N name:"x159" k:1
+X160 :N :L name:"x160" k:1
+X161 :N name:"x161" k:1
+X162 :N name:"x162" k:1
+X163 :N name:"x163" k:1
+X164 :N :L name:"x164" k:1
+X165 :N name:"x165" k:1
+X166 :N name:"x166" k:1
+X167 :N name:"x167" k:1
+X168 :N :L name:"x168" k:1
+X169 :N name:"x169" k:1
+X170 :N name:"x170" k:1
+X171 :N name:"x171" k:1
+X172 :N :L name:"x172" k:1
+X173 :N name:"x173" k:1
+X174 :N name:"x174" k:1
+X175 :N name:"x175" k:1
+X176 :N :L name:"x176" k:1
+X177 :N name:"x177" k:1
+X178 :N name:"x178" k:1
+X179 :N name:"x179" k:1
+X180 :N :L name:"x180" k:1
+X181 :N name:"x181" k:1
+X182 :N name:"x182" k:1
+X183 :N name:"x183" k:1
+X184 :N :L name:"x184" k:1
+X185 :N name:"x185" k:1
+X186 :N name:"x186" k:1
+X187 :N name:"x187" k:1
+X188 :N :L name:"x188" k:1
+X189 :N name:"x189" k:1
+X190 :N name:"x190" k:1
+X191 :N name:"x191" k:1
+X192 :N :L name:"x192" k:1
+X193 :N name:"x193" k:1
+X194 :N name:"x194" k:1
+X195 :N name:"x195" k:1
+X196 :N :L name:"x196" k:1
+X197 :N name:"x197" k:1
+X198 :N name:"x198" k:1
+X199 :N name:"x199" k:1
+S0 :N name:"s0" k:2
+S1 :N name:"s1" k:2
+S2 :N name:"s2" k:2
+Y0 :N name:"y0"
+Y1 :N name:"y1"
+Y2 :N name:"y2"
+Y3 :N name:"y3"
+Y4 :N name:"y4"
+W :N name:"w"
+H->X0 :E
+H->X10 :E
+H->X20 :E
+H->X30 :E
+H->X40 :E
+H->X50 :E
+H->X60 :E
+H->X70 :E
+H->X80 :E
+H->X90 :E
+H->X100 :E
+H->X110 :E
+H->X120 :E
+H->X130 :E
+H->X140 :E
+H->X150 :E
+H->X160 :E
+H->X170 :E
+H->X180 :E
+H->X190 :E
+H->Y0 :E
+H->Y1 :E
+H->Y2 :E
+H->Y3 :E
+H->Y4 :E
+X0->H :E
+X6->H :E
+X12->H :E
+X18->H :E
+X24->H :E
+X30->H :E
+X36->H :E
+X42->H :E
+X48->H :E
+X54->H :E
+X60->H :E
+X66->H :E
+X72->H :E
+X78->H :E
+X84->H :E
+X90->H :E
+X96->H :E
+X102->H :E
+X108->H :E
+X114->H :E
+X120->H :E
+X126->H :E
+X132->H :E
+X138->H :E
+X144->H :E
+X150->H :E
+X156->H :E
+X162->H :E
+X168->H :E
+X174->H :E
+X180->H :E
+X186->H :E
+X192->H :E
+X198->H :E
+Y0->H :E
+Y1->H :E
+Y2->H :E
+Y3->H :E
+Y4->H :E
+X0->X1 :T w:1
+X1->X2 :T w:1
+X2->X3 :T w:1
+X3->X4 :T w:1
+X4->X5 :T w:1
+X5->X6 :T w:1
+X6->X7 :T w:1
+X7->X8 :T w:1
+X8->X9 :T w:1
+X9->X10 :T w:1
+X10->X11 :T w:1
+X11->X12 :T w:1
+X12->X13 :T w:1
+X13->X14 :T w:1
+X14->X15 :T w:1
+X15->X16 :T w:1
+X16->X17 :T w:1
+X17->X18 :T w:1
+X18->X19 :T w:1
+X19->X20 :T w:1
+X20->X21 :T w:1
+X21->X22 :T w:1
+X22->X23 :T w:1
+X23->X24 :T w:1
+X24->X25 :T w:1
+X25->X26 :T w:1
+X26->X27 :T w:1
+X27->X28 :T w:1
+X28->X29 :T w:1
+X29->X30 :T w:1
+X30->X31 :T w:1
+X31->X32 :T w:1
+X32->X33 :T w:1
+X33->X34 :T w:1
+X34->X35 :T w:1
+X35->X36 :T w:1
+X36->X37 :T w:1
+X37->X38 :T w:1
+X38->X39 :T w:1
+X39->X40 :T w:1
+X40->X41 :T w:1
+X41->X42 :T w:1
+X42->X43 :T w:1
+X43->X44 :T w:1
+X44->X45 :T w:1
+X45->X46 :T w:1
+X46->X47 :T w:1
+X47->X48 :T w:1
+X48->X49 :T w:1
+X49->X50 :T w:1
+X50->X51 :T w:1
+X51->X52 :T w:1
+X52->X53 :T w:1
+X53->X54 :T w:1
+X54->X55 :T w:1
+X55->X56 :T w:1
+X56->X57 :T w:1
+X57->X58 :T w:1
+X58->X59 :T w:1
+X59->X60 :T w:1
+X60->X61 :T w:1
+X61->X62 :T w:1
+X62->X63 :T w:1
+X63->X64 :T w:1
+X64->X65 :T w:1
+X65->X66 :T w:1
+X66->X67 :T w:1
+X67->X68 :T w:1
+X68->X69 :T w:1
+X69->X70 :T w:1
+X70->X71 :T w:1
+X71->X72 :T w:1
+X72->X73 :T w:1
+X73->X74 :T w:1
+X74->X75 :T w:1
+X75->X76 :T w:1
+X76->X77 :T w:1
+X77->X78 :T w:1
+X78->X79 :T w:1
+X79->X80 :T w:1
+X80->X81 :T w:1
+X81->X82 :T w:1
+X82->X83 :T w:1
+X83->X84 :T w:1
+X84->X85 :T w:1
+X85->X86 :T w:1
+X86->X87 :T w:1
+X87->X88 :T w:1
+X88->X89 :T w:1
+X89->X90 :T w:1
+X90->X91 :T w:1
+X91->X92 :T w:1
+X92->X93 :T w:1
+X93->X94 :T w:1
+X94->X95 :T w:1
+X95->X96 :T w:1
+X96->X97 :T w:1
+X97->X98 :T w:1
+X98->X99 :T w:1
+X99->X100 :T w:1
+X100->X101 :T w:1
+X101->X102 :T w:1
+X102->X103 :T w:1
+X103->X104 :T w:1
+X104->X105 :T w:1
+X105->X106 :T w:1
+X106->X107 :T w:1
+X107->X108 :T w:1
+X108->X109 :T w:1
+X109->X110 :T w:1
+X110->X111 :T w:1
+X111->X112 :T w:1
+X112->X113 :T w:1
+X113->X114 :T w:1
+X114->X115 :T w:1
+X115->X116 :T w:1
+X116->X117 :T w:1
+X117->X118 :T w:1
+X118->X119 :T w:1
+X119->X120 :T w:1
+X120->X121 :T w:1
+X121->X122 :T w:1
+X122->X123 :T w:1
+X123->X124 :T w:1
+X124->X125 :T w:1
+X125->X126 :T w:1
+X126->X127 :T w:1
+X127->X128 :T w:1
+X128->X129 :T w:1
+X129->X130 :T w:1
+X130->X131 :T w:1
+X131->X132 :T w:1
+X132->X133 :T w:1
+X133->X134 :T w:1
+X134->X135 :T w:1
+X135->X136 :T w:1
+X136->X137 :T w:1
+X137->X138 :T w:1
+X138->X139 :T w:1
+X139->X140 :T w:1
+X140->X141 :T w:1
+X141->X142 :T w:1
+X142->X143 :T w:1
+X143->X144 :T w:1
+X144->X145 :T w:1
+X145->X146 :T w:1
+X146->X147 :T w:1
+X147->X148 :T w:1
+X148->X149 :T w:1
+X149->X150 :T w:1
+X150->X151 :T w:1
+X151->X152 :T w:1
+X152->X153 :T w:1
+X153->X154 :T w:1
+X154->X155 :T w:1
+X155->X156 :T w:1
+X156->X157 :T w:1
+X157->X158 :T w:1
+X158->X159 :T w:1
+X159->X160 :T w:1
+X160->X161 :T w:1
+X161->X162 :T w:1
+X162->X163 :T w:1
+X163->X164 :T w:1
+X164->X165 :T w:1
+X165->X166 :T w:1
+X166->X167 :T w:1
+X167->X168 :T w:1
+X168->X169 :T w:1
+X169->X170 :T w:1
+X170->X171 :T w:1
+X171->X172 :T w:1
+X172->X173 :T w:1
+X173->X174 :T w:1
+X174->X175 :T w:1
+X175->X176 :T w:1
+X176->X177 :T w:1
+X177->X178 :T w:1
+X178->X179 :T w:1
+X179->X180 :T w:1
+X180->X181 :T w:1
+X181->X182 :T w:1
+X182->X183 :T w:1
+X183->X184 :T w:1
+X184->X185 :T w:1
+X185->X186 :T w:1
+X186->X187 :T w:1
+X187->X188 :T w:1
+X188->X189 :T w:1
+X189->X190 :T w:1
+X190->X191 :T w:1
+X191->X192 :T w:1
+X192->X193 :T w:1
+X193->X194 :T w:1
+X194->X195 :T w:1
+X195->X196 :T w:1
+X196->X197 :T w:1
+X197->X198 :T w:1
+X198->X199 :T w:1
+X199->X0 :T w:1
+H->X5 :T w:1
+H->X15 :T w:1
+H->X25 :T w:1
+H->X35 :T w:2
+H->X45 :U w:1
+H->Y0 :T w:1
+X10->X12 :R w:1
+X0->X0 :E
+X10->X10 :E
+X30->X30 :E
+X31->X31 :E
+S0->X1 :E
+S0->X2 :E
+S0->X2 :E
+S1->X3 :E
+S2->Y0 :E
+S2->X199 :E
+W->X3 :E
+X4->W :E
+W~X5 :U
