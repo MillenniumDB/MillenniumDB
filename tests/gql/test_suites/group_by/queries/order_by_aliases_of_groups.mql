@@ -1,0 +1,4 @@
+MATCH (a:Person)
+RETURN a.location AS location, count(a) AS qty
+GROUP BY location
+ORDER BY qty * 2 DESC, max(location)
