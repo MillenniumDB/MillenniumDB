@@ -13,6 +13,19 @@
 
 using namespace GQL;
 
+// Whether oid is a float or a double that is NaN
+static bool is_nan(ObjectId oid)
+{
+    switch (GQL_OID::get_generic_sub_type(oid)) {
+    case GQL_OID::GenericSubType::FLOAT:
+        return std::isnan(Conversions::unpack_float(oid));
+    case GQL_OID::GenericSubType::DOUBLE:
+        return std::isnan(Conversions::unpack_double(oid));
+    default:
+        return false;
+    }
+}
+
 // returns negative number if lhs < rhs,
 // returns 0 if lhs == rhs
 // returns positive number if lhs > rhs
@@ -33,6 +46,10 @@ int64_t Comparisons::_compare(ObjectId lhs_oid, ObjectId rhs_oid, bool* error)
     }
 
     if (lhs_oid == rhs_oid) {
+        if constexpr (mode == Comparisons::Mode::Strict) {
+            // the operators cannot compare NaN, not even with itself
+            *error = is_nan(lhs_oid);
+        }
         return 0;
     }
     if (null_first) {
@@ -72,6 +89,24 @@ int64_t Comparisons::_compare(ObjectId lhs_oid, ObjectId rhs_oid, bool* error)
         return StringManager::compare(lhs_buffer, rhs_buffer, lhs_size, rhs_size);
     }
     case GQL_OID::GenericType::NUMERIC: {
+        // NaN has a place in the order: after every other number, and equal to any NaN. The
+        // operators cannot compare it, just as `=` finds it equal to nothing
+        const auto compare_floating = [&](auto lhs, auto rhs) -> int64_t {
+            const bool lhs_nan = std::isnan(lhs);
+            const bool rhs_nan = std::isnan(rhs);
+            if (lhs_nan || rhs_nan) {
+                if constexpr (mode == Comparisons::Mode::Strict) {
+                    *error = true;
+                    return 0;
+                } else {
+                    return static_cast<int64_t>(lhs_nan) - static_cast<int64_t>(rhs_nan);
+                }
+            }
+            if (lhs == rhs) {
+                return 0;
+            }
+            return lhs < rhs ? -1 : 1;
+        };
         auto lhs_sub_t = lhs_oid.get_sub_type();
         auto rhs_sub_t = rhs_oid.get_sub_type();
         // Integer optimization
@@ -97,30 +132,11 @@ int64_t Comparisons::_compare(ObjectId lhs_oid, ObjectId rhs_oid, bool* error)
             }
         }
         case Conversions::OpType::FLOAT: {
-            auto lhs = Conversions::to_float(lhs_oid);
-            auto rhs = Conversions::to_float(rhs_oid);
-            // Cant just return subtraction and implicit cast to int
-            // because of overflow for big floats when casting to in.
-            if (lhs == rhs) {
-                return 0;
-            } else if (lhs < rhs) {
-                return -1;
-            } else {
-                return 1;
-            }
+            // not a subtraction cast to an integer, which overflows for big floats
+            return compare_floating(Conversions::to_float(lhs_oid), Conversions::to_float(rhs_oid));
         }
         case Conversions::OpType::DOUBLE: {
-            auto lhs = Conversions::to_double(lhs_oid);
-            auto rhs = Conversions::to_double(rhs_oid);
-            // Cant just return subtraction and implicit cast to int
-            // because of overflow for big floats when casting to in.
-            if (lhs == rhs) {
-                return 0;
-            } else if (lhs < rhs) {
-                return -1;
-            } else {
-                return 1;
-            }
+            return compare_floating(Conversions::to_double(lhs_oid), Conversions::to_double(rhs_oid));
         }
         default:
             throw LogicException("This should never happen");

@@ -6,12 +6,13 @@ namespace GQL {
 
 class Comparisons {
 public:
+    // the order of ORDER BY, min and max: NaN after every other number, and equal to any NaN
     static int64_t compare_null_first(ObjectId lhs, ObjectId rhs)
     {
         return _compare<Mode::Normal, true>(lhs, rhs);
     }
 
-    // for the operators <, <=, > and >=: sets error if a value is null or they cannot be compared
+    // for the operators <, <=, > and >=: sets error if a value is null/NaN, or they cannot be compared
     static int64_t strict_compare(ObjectId lhs, ObjectId rhs, bool* error)
     {
         return _compare<Mode::Strict, true>(lhs, rhs, error);

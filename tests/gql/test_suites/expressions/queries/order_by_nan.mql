@@ -1,0 +1,3 @@
+MATCH (x: ArithmeticNode)
+RETURN x.exp_value, CASE WHEN x.exp_value < 0 THEN SQRT(x.exp_value) ELSE x.exp_value END AS v
+ORDER BY v
