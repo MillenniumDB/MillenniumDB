@@ -134,6 +134,35 @@ bool is_property_scan(const Plan& plan)
         || dynamic_cast<const EdgePropertyPlan*>(&plan) != nullptr;
 }
 
+// Whether `plan` reads an edge bound before it: at most one row in each direction, however busy its
+// nodes
+bool reads_bound_edge(const Plan& plan)
+{
+    if (auto directed = dynamic_cast<const DirectedEdgePlan*>(&plan)) {
+        return directed->edge_is_bound();
+    }
+    if (auto any = dynamic_cast<const AnyDirectionEdgePlan*>(&plan)) {
+        return any->edge_is_bound();
+    }
+    if (auto either = dynamic_cast<const DirectedLeftRightEdgePlan*>(&plan)) {
+        return either->edge_is_bound();
+    }
+    if (auto undirected = dynamic_cast<const UndirectedEdgePlan*>(&plan)) {
+        return undirected->edge_is_bound();
+    }
+    if (auto mixed = dynamic_cast<const UndirectedDirectedEdgePlan*>(&plan)) {
+        return mixed->edge_is_bound();
+    }
+    return false;
+}
+
+// Whether `plan` looks up an edge bound before it and binds an end of it. The end may be a busy
+// node: what is read after the lookup is planned as after a bound node
+bool looks_up_bound_edge(const Plan& plan)
+{
+    return reads_bound_edge(plan) && !plan.get_vars().empty();
+}
+
 // The smallest property scan of few rows that binds a variable, if any. A plan that reads an
 // element bound before it is estimated at the edges of an average node, and a busy node has many
 // times that: such a scan, read first after the checks, bounds the work of each row whatever the
@@ -152,15 +181,21 @@ std::optional<size_t> few_first(const std::vector<std::unique_ptr<Plan>>& plans)
     return best;
 }
 
-// The greedy plan of `plans`, started by their checks and then by `first`: a plan whose variables
-// are all bound before it reads one row or none, and the greedy order, which joins each plan to one
-// that shares a variable, would put it last
+// The greedy plan of `plans`, started by their checks, then by the lookups of the edges bound before
+// them, and then by `first`: a plan whose variables are all bound before it reads one row or none,
+// and the greedy order, which joins each plan to one that shares a variable, would put it last. A
+// lookup reads one row in each direction, and `first` after it is checked against the ends it binds
 std::unique_ptr<Plan>
     checks_first(const std::vector<std::unique_ptr<Plan>>& plans, std::optional<size_t> first)
 {
     std::vector<size_t> firsts;
     for (size_t i = 0; i < plans.size(); i++) {
         if (plans[i]->get_vars().empty() && first != i) {
+            firsts.push_back(i);
+        }
+    }
+    for (size_t i = 0; i < plans.size(); i++) {
+        if (looks_up_bound_edge(*plans[i]) && first != i) {
             firsts.push_back(i);
         }
     }
@@ -252,14 +287,50 @@ std::unique_ptr<BindingIter> leapfrog_join_forms(
 // scan is intersected with the edges of the nodes it meets, where nested loops read every edge of a
 // busy node, or the whole scan for each row. The variables go in the order of their plans' costs,
 // which needs nothing bound: the order that seeks to choose made chains of edges slower. `first` is
-// where the caller's greedy order starts. nullptr where they are not joined by leapfrog
+// where the caller's greedy order starts. nullptr where they are not joined by leapfrog.
+//
+// The lookup of an edge bound before the pattern has no leapfrog iterator. It is read first, as in
+// the greedy order, and the other plans are joined by leapfrog with its ends bound
 std::unique_ptr<BindingIter>
     leapfrog_iter(const std::vector<std::unique_ptr<Plan>>& plans, std::optional<size_t> first)
 {
     if (!many_bind(plans)) {
         return nullptr;
     }
-    return leapfrog_join_forms(plans, first, UNION_EDGES);
+    std::vector<std::unique_ptr<Plan>> lookups;
+    std::vector<std::unique_ptr<Plan>> others;
+    std::optional<size_t> others_first;
+    std::set<VarId> ends;
+    for (size_t i = 0; i < plans.size(); i++) {
+        if (looks_up_bound_edge(*plans[i])) {
+            for (auto var : plans[i]->get_vars()) {
+                ends.insert(var);
+            }
+            lookups.push_back(plans[i]->clone());
+        } else {
+            if (first == i) {
+                others_first = others.size();
+            }
+            others.push_back(plans[i]->clone());
+        }
+    }
+    if (lookups.empty()) {
+        return leapfrog_join_forms(plans, first, UNION_EDGES);
+    }
+    for (auto& plan : others) {
+        plan->set_input_vars(ends);
+    }
+    if (!many_bind(others)) {
+        return nullptr;
+    }
+    auto iter = leapfrog_join_forms(others, others_first, UNION_EDGES);
+    if (iter == nullptr) {
+        return nullptr;
+    }
+    return std::make_unique<IndexNestedLoopJoin>(
+        GreedyOptimizer::get_plan(lookups)->get_binding_iter(),
+        std::move(iter)
+    );
 }
 
 // The part of a linear pattern from its first node to its first element after that node that is
