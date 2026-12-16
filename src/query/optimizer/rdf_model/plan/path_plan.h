@@ -27,6 +27,7 @@ public:
         path_semantic      (other.path_semantic),
         automaton          (other.automaton),
         automaton_inverted (other.automaton_inverted),
+        cached_output_estimation          (other.cached_output_estimation),
         cached_output_estimation_is_valid (other.cached_output_estimation_is_valid) { }
 
     std::unique_ptr<Plan> clone() const override {

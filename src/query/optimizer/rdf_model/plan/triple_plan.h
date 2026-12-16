@@ -23,6 +23,7 @@ public:
         subject_assigned   (other.subject_assigned),
         predicate_assigned (other.predicate_assigned),
         object_assigned    (other.object_assigned),
+        index              (other.index),
         cached_output_estimation          (other.cached_output_estimation),
         cached_output_estimation_is_valid (other.cached_output_estimation_is_valid) { }
 
