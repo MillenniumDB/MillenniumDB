@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include "query/query_context.h"
 #include "query/optimizer/plan/plan.h"
 
@@ -7,13 +9,7 @@ class EdgePropertyPlan : public Plan {
 public:
     EdgePropertyPlan(Id object, Id key, Id value);
 
-    EdgePropertyPlan(const EdgePropertyPlan& other) :
-        object          (other.object),
-        key             (other.key),
-        value           (other.value),
-        object_assigned (other.object_assigned),
-        key_assigned    (other.key_assigned),
-        value_assigned  (other.value_assigned) { }
+    EdgePropertyPlan(const EdgePropertyPlan& other) = default;
 
     std::unique_ptr<Plan> clone() const override {
         return std::make_unique<EdgePropertyPlan>(*this);
@@ -43,4 +39,7 @@ private:
     bool object_assigned;
     bool key_assigned;
     bool value_assigned;
+
+    // the rows of a scan with a constant key and value, counted once; copies keep the count
+    mutable std::optional<double> value_count;
 };
