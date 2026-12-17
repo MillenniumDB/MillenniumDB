@@ -4,10 +4,6 @@
 #include <limits>
 #include <string>
 
-#include "extend_right.h"
-#include "linear_pattern_path.h"
-#include "path_filter.h"
-
 namespace GQL {
 
 namespace {
@@ -60,19 +56,6 @@ PathsPerPair::PathsPerPair(
     selection(selection),
     start_by_start(start_by_start)
 { }
-
-bool PathsPerPair::lists_start_by_start(const PathBindingIter& tree)
-{
-    // the planner joins the fragments of a path pattern from the left
-    if (auto* extend = dynamic_cast<const ExtendRight*>(&tree)) {
-        return lists_start_by_start(extend->first());
-    }
-    if (auto* filter = dynamic_cast<const PathFilter*>(&tree)) {
-        return lists_start_by_start(filter->child());
-    }
-    auto* linear_pattern = dynamic_cast<const LinearPatternPath*>(&tree);
-    return linear_pattern != nullptr && linear_pattern->is_one_node();
-}
 
 void PathsPerPair::_begin(Binding& _parent_binding)
 {

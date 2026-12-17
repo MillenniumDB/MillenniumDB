@@ -50,8 +50,10 @@ struct PatternEnds {
 // each edge into the node with every edge out of it.
 class PatternSearch : public PathBindingIter {
 public:
+    // one_node_starts: the source is the scan of one node, as the planner built it
     PatternSearch(
         std::unique_ptr<PathBindingIter> source,
+        bool one_node_starts,
         PatternAutomaton automaton,
         bool shortest,
         std::optional<PatternEnds> ends

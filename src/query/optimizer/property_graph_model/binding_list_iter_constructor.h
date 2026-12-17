@@ -63,7 +63,41 @@ public:
     std::shared_ptr<std::set<VarId>> read_vars = std::make_shared<std::set<VarId>>();
 
 private:
+    // The conditions of a WHERE on one linear pattern, which visit(OpWhere) hands to the visit of
+    // that pattern to be planned with it; and whether what they read goes into
+    // properties_read_by_filters and endpoints_read_by_filters: outside quantifiers and unions
+    struct StepConditions {
+        std::vector<Expr*> exprs;
+        bool every_path = true;
+    };
+
+    // How the paths of tmp_path start, which the planner records as it builds it. one_node: its
+    // leftmost fragment, through the left side of ExtendRight and the child of PathFilter, is the
+    // scan of one node, so the paths of one start come together, for PathsPerPair. one_node_source:
+    // the source that PatternAutomaton::from_tree takes from it, its leftmost fragment that is not
+    // an ExtendRight, is the scan of one node through its filters, for PatternSearch. 
+    struct PathStart {
+        bool one_node = false;
+        bool one_node_source = false;
+        bool join = false;
+    };
+
     std::unique_ptr<BindingIter> get_pending_properties(std::unique_ptr<BindingIter> binding_iter);
+
+    // Plans a linear pattern as a step from its first element, which the path on its left binds.
+    // reads_bound: a plan reads an element bound before the pattern
+    std::unique_ptr<PathBindingIter> plan_step(
+        std::vector<std::unique_ptr<Plan>>&& plans,
+        std::vector<VarId>&& pattern_vars,
+        std::set<VarId>&& outer_vars,
+        std::set<VarId>&& off_path_vars,
+        bool reads_bound,
+        const StepConditions& conditions
+    );
+
+    // The paths of path that meet the conditions, and path_start for them
+    std::unique_ptr<PathBindingIter>
+        filter_path(std::unique_ptr<PathBindingIter> path, const StepConditions& conditions);
 
     bool is_first_iter = true;
     bool is_first_gp = true;
@@ -98,8 +132,8 @@ private:
     const PathToBinding* pattern_paths = nullptr;
     PathMode pattern_mode;
     bool pattern_start_by_start = false;
-    // The first node of the linear pattern just built, if the pattern was split there
-    std::optional<VarId> linear_pattern_split_at;
+    // of a WHERE on the linear pattern about to be visited, from visit(OpWhere)
+    StepConditions linear_pattern_conditions;
 
     std::vector<VarId> return_op_vars;
 
@@ -117,6 +151,7 @@ private:
     std::vector<std::unique_ptr<Plan>> base_plans;
 
     std::unique_ptr<PathBindingIter> tmp_path;
+    PathStart path_start; // of tmp_path
 };
 
 } // namespace GQL

@@ -15,16 +15,6 @@
 namespace GQL {
 
 namespace {
-// the scan of one node, with or without conditions on the node
-bool is_one_node(const PathBindingIter& iter)
-{
-    if (auto* filter = dynamic_cast<const PathFilter*>(&iter)) {
-        return is_one_node(filter->child());
-    }
-    auto* linear_pattern = dynamic_cast<const LinearPatternPath*>(&iter);
-    return linear_pattern != nullptr && linear_pattern->is_one_node();
-}
-
 // The variables that a condition reads, for the expressions that a range step is judged by. Any
 // other expression throws, and its step is not a range step
 class VarsRead : public BindingExprVisitor {
@@ -147,12 +137,13 @@ enum Side {
 
 PatternSearch::PatternSearch(
     std::unique_ptr<PathBindingIter> source,
+    bool one_node_starts,
     PatternAutomaton automaton,
     bool shortest,
     std::optional<PatternEnds> ends
 ) :
     source(std::move(source)),
-    one_node_starts(is_one_node(*this->source)),
+    one_node_starts(one_node_starts),
     automaton(std::move(automaton)),
     shortest(shortest),
     ends(std::move(ends))
