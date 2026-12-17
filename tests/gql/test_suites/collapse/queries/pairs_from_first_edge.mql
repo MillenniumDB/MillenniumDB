@@ -1,0 +1,2 @@
+MATCH COLLAPSE ANY -[x]->(m) (-[]->(n)){0,2} (b {name:"Rebecca"})
+RETURN x.name, b.name

@@ -41,18 +41,15 @@ public:
     };
 
     // paths: the PathToBinding that the rows of child come from. It knows the path of each row
-    // start_by_start: whether the rows of one start come together (see lists_start_by_start)
+    // start_by_start: whether the rows of one start come together. The planner knows it from the
+    // tree it built: its leftmost fragment is the scan of one node, which returns each node once.
+    // Then only the pairs of one start are kept at a time
     PathsPerPair(
         std::unique_ptr<BindingIter> child,
         const PathToBinding& paths,
         Selection selection,
         bool start_by_start
     );
-
-    // Whether the iterator tree of a path pattern lists its paths start by start: its leftmost
-    // fragment is the scan of one node, which returns each node once. Then only the pairs of one
-    // start are kept at a time
-    static bool lists_start_by_start(const PathBindingIter& tree);
 
     void _begin(Binding& parent_binding) override;
     void _reset() override;

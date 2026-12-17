@@ -124,6 +124,26 @@ std::unique_ptr<PathBindingIter> path_filter(
     );
 }
 
+// Whether the first linear pattern of a path whose pairs are kept apart is split at its first node
+// (see visit(OpLinearPattern)): it has an edge and does not start with one, and its first node is
+// bound before the pattern or is where the scan of the whole pattern would start: first_plan, or
+// else the first of the greedy order
+bool split_at_first_node(
+    const std::vector<VarId>& pattern_vars,
+    const std::set<VarId>& off_path_vars,
+    const std::set<VarId>& outer_vars,
+    const std::vector<std::unique_ptr<Plan>>& plans,
+    std::optional<size_t> first_plan
+)
+{
+    const auto first_var = pattern_vars.front();
+    if (pattern_vars.size() == 1 || off_path_vars.count(first_var)) {
+        return false;
+    }
+    const auto& first_scan = *plans[first_plan ? *first_plan : GreedyOptimizer::first_plan(plans)];
+    return outer_vars.count(first_var) || first_scan.get_vars().count(first_var);
+}
+
 // A property scan of at most one leaf of its index, 170 rows: few enough to bound the work of
 // each row
 constexpr double FEW = BPlusTree<3>::leaf_max_records;
@@ -775,7 +795,7 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
 
         const bool search = pattern_route.search;
         one_per_pair_selector = false;
-        const bool start_by_start = PathsPerPair::lists_start_by_start(*tmp_path);
+        const bool start_by_start = path_start.one_node;
         if (search) {
             auto [source, automaton] = PatternAutomaton::from_tree(std::move(tmp_path));
             // the nodes that can end a match: the last node if it is bound before the pattern, or
@@ -790,6 +810,7 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
             }
             tmp_path = std::make_unique<PatternSearch>(
                 std::move(source),
+                path_start.one_node_source,
                 std::move(automaton),
                 shortest,
                 std::move(ends)
@@ -866,53 +887,39 @@ void PathBindingIterConstructor::visit(OpPathUnion& op_union)
     assigned_vars = std::move(union_assigned_vars);
 
     tmp_path = std::make_unique<UnionPath>(std::move(iters));
+    path_start = {};
     union_or_quantifier = true;
 }
 
 void PathBindingIterConstructor::visit(OpWhere& op_filter)
 {
+    if (!is_first_gp) {
+        // A WHERE inside the pattern (see ExtractExprs) becomes a PathFilter. Inside a quantifier
+        // or a union branch, a row may hold what it read of another path
+        StepConditions conditions;
+        for (auto& expr : op_filter.exprs) {
+            conditions.exprs.push_back(expr.get());
+        }
+        conditions.every_path = quantifier_or_union_depth == 0;
+        if (auto* linear_pattern = dynamic_cast<OpLinearPattern*>(op_filter.op.get())) {
+            // on one linear pattern: planned with it (see visit(OpLinearPattern))
+            linear_pattern_conditions = std::move(conditions);
+            linear_pattern->accept_visitor(*this);
+            return;
+        }
+        op_filter.op->accept_visitor(*this);
+        tmp_path = filter_path(std::move(tmp_path), conditions);
+        return;
+    }
+
     // The conditions over one path pattern are what ExtractExprs did not leave inside it. They are
     // part of the pattern, so its selector comes after them. The WHERE of the MATCH is over the
     // list of patterns and comes after the selectors
-    const bool over_pattern = is_first_gp && dynamic_cast<OpGraphPattern*>(op_filter.op.get()) != nullptr;
+    const bool over_pattern = dynamic_cast<OpGraphPattern*>(op_filter.op.get()) != nullptr;
     if (over_pattern) {
         where_over_pattern = &op_filter.exprs;
     }
     op_filter.op->accept_visitor(*this);
-
-    if (!is_first_gp) {
-        // A WHERE inside the pattern (see ExtractExprs) becomes a PathFilter
-        std::vector<Expr*> exprs;
-        for (auto& expr : op_filter.exprs) {
-            exprs.push_back(expr.get());
-        }
-        // inside a quantifier or a union branch, a row may hold what it read of another path
-        const bool every_path = quantifier_or_union_depth == 0;
-        auto* properties = every_path ? &properties_read_by_filters : nullptr;
-        auto* endpoints = every_path ? &endpoints_read_by_filters : nullptr;
-
-        auto* split = dynamic_cast<OpLinearPattern*>(op_filter.op.get()) != nullptr && linear_pattern_split_at
-                        ? dynamic_cast<ExtendRight*>(tmp_path.get())
-                        : nullptr;
-        if (split == nullptr) {
-            tmp_path = path_filter(std::move(tmp_path), exprs, properties, endpoints);
-            return;
-        }
-        // The linear pattern was split at its first node (see visit(OpLinearPattern)). A condition
-        // on that node alone goes with the node, which stays the first fragment of the pattern
-        std::vector<Expr*> on_first_node;
-        std::vector<Expr*> on_rest;
-        for (auto expr : exprs) {
-            const bool first_node_alone = vars_read(*expr) == std::set<VarId> { *linear_pattern_split_at };
-            (first_node_alone ? on_first_node : on_rest).push_back(expr);
-        }
-        auto [first_node, rest] = split->release();
-        tmp_path = std::make_unique<ExtendRight>(
-            path_filter(std::move(first_node), on_first_node, properties, endpoints),
-            path_filter(std::move(rest), on_rest, properties, endpoints)
-        );
-        return;
-    }
 
     std::vector<std::unique_ptr<BindingExpr>> binding_exprs;
 
@@ -966,6 +973,7 @@ void PathBindingIterConstructor::visit(OpRepetition& op_repetition)
             !union_or_quantifier
         );
         tmp_path = std::make_unique<ExtendRight>(std::move(node_list_iter), std::move(tmp_path));
+        path_start = { true, true, true };
     } else {
         quantifier_or_union_depth++;
         op_repetition.op->accept_visitor(*this);
@@ -977,6 +985,7 @@ void PathBindingIterConstructor::visit(OpRepetition& op_repetition)
             restrictor,
             !union_or_quantifier
         );
+        path_start = {};
     }
     union_or_quantifier = true;
 }
@@ -986,23 +995,30 @@ void PathBindingIterConstructor::visit(OpBasicGraphPattern& op_basic_graph_patte
     bool first = true;
 
     std::unique_ptr<PathBindingIter> local_tmp;
+    PathStart local_start;
 
     for (auto& pattern : op_basic_graph_pattern.patterns) {
         pattern->accept_visitor(*this);
 
         if (first) {
             local_tmp = std::move(tmp_path);
+            local_start = path_start;
             first = false;
         } else {
             local_tmp = std::make_unique<ExtendRight>(std::move(local_tmp), std::move(tmp_path));
+            local_start.join = true;
         }
     }
 
     tmp_path = std::move(local_tmp);
+    path_start = local_start;
 }
 
 void PathBindingIterConstructor::visit(OpLinearPattern& op_linear_pattern)
 {
+    // of a WHERE on this pattern alone (see visit(OpWhere))
+    const auto conditions = std::exchange(linear_pattern_conditions, {});
+
     possible_disjoint_nodes.clear();
     linear_pattern_vars.clear();
     linear_pattern_off_path_vars.clear();
@@ -1053,18 +1069,8 @@ void PathBindingIterConstructor::visit(OpLinearPattern& op_linear_pattern)
         }
     }
 
-    // the plans that read an element bound before them, before the pattern or by the path on the
-    // left of this linear pattern: their variables shrink
+    // the plans that read an element bound before the pattern: their variables shrink
     std::set<const Plan*> reading_plans;
-    auto set_inputs = [&](const std::set<VarId>& inputs) {
-        for (auto& plan : base_plans) {
-            const auto vars_before = plan->get_vars().size();
-            plan->set_input_vars(inputs);
-            if (plan->get_vars().size() < vars_before) {
-                reading_plans.insert(plan.get());
-            }
-        }
-    };
 
     for (auto& node_id : possible_disjoint_nodes) {
         if (!seen_nodes.count(node_id)) {
@@ -1078,9 +1084,12 @@ void PathBindingIterConstructor::visit(OpLinearPattern& op_linear_pattern)
         last_node_plans.push_back(base_plans[i]->clone());
     }
 
-    set_inputs(assigned_vars);
-    if (!is_first_iter) {
-        set_inputs({ linear_pattern_vars[0] });
+    for (auto& plan : base_plans) {
+        const auto vars_before = plan->get_vars().size();
+        plan->set_input_vars(assigned_vars);
+        if (plan->get_vars().size() < vars_before) {
+            reading_plans.insert(plan.get());
+        }
     }
 
     // the variables of the pattern that are bound before it, which it must not set to null
@@ -1104,15 +1113,26 @@ void PathBindingIterConstructor::visit(OpLinearPattern& op_linear_pattern)
 
     auto first_var = linear_pattern_vars.front();
 
-    // MATCH COLLAPSE: the pattern starts with an edge, which may be bound before the pattern
-    const bool starts_with_edge = linear_pattern_off_path_vars.count(first_var);
-    const bool first_edge_is_outer = starts_with_edge && outer_vars.count(linear_pattern_vars[1]);
+    if (!is_first_iter) {
+        // a step after the path on its left, which binds its first element
+        tmp_path = plan_step(
+            std::move(base_plans),
+            std::move(linear_pattern_vars),
+            std::move(outer_vars),
+            std::move(linear_pattern_off_path_vars),
+            !reading_plans.empty(),
+            conditions
+        );
+        graph_pattern_vars.insert(assigned_vars.begin(), assigned_vars.end());
+        return;
+    }
 
-    // bound before the pattern, the first edge is a lookup, base_plans[0]: the scan starts from it.
-    // Else, where a plan reads a bound element, a property scan of few rows goes first, after the
-    // checks
+    // Where the scan of the whole pattern starts. Bound before the pattern, a first edge (MATCH
+    // COLLAPSE) is a lookup, base_plans[0]: the scan starts from it. Else, where a plan reads a
+    // bound element, a property scan of few rows goes first, after the checks
+    const bool starts_with_edge = linear_pattern_off_path_vars.count(first_var);
     std::optional<size_t> first_plan;
-    if (first_edge_is_outer) {
+    if (starts_with_edge && outer_vars.count(linear_pattern_vars[1])) {
         first_plan = 0;
     } else if (!reading_plans.empty()) {
         first_plan = few_first(base_plans);
@@ -1128,16 +1148,23 @@ void PathBindingIterConstructor::visit(OpLinearPattern& op_linear_pattern)
     // Where an element after the first node is bound before the pattern, the starts are not every
     // node: they are found from that element, by a scan of the part of the pattern up to it that
     // starts there, each start once for each row. The rest of the pattern checks that part again
-    linear_pattern_split_at.reset();
-    if (one_per_pair_selector && first_of_path && linear_pattern_vars.size() > 1 && !starts_with_edge) {
-        assert(is_first_iter);
-        const auto first_scan_index = first_plan ? *first_plan : GreedyOptimizer::first_plan(base_plans);
-        const auto& first_scan = *base_plans[first_scan_index];
-        if (outer_vars.count(first_var) || first_scan.get_vars().count(first_var)) {
-            linear_pattern_split_at = first_var;
+    if (one_per_pair_selector && first_of_path
+        && split_at_first_node(
+            linear_pattern_vars,
+            linear_pattern_off_path_vars,
+            outer_vars,
+            base_plans,
+            first_plan
+        ))
+    {
+        // a condition on the first node alone goes with the node; the others with the rest
+        StepConditions on_first_node { {}, conditions.every_path };
+        StepConditions on_rest { {}, conditions.every_path };
+        for (auto expr : conditions.exprs) {
+            const bool first_node_alone = vars_read(*expr) == std::set<VarId> { first_var };
+            (first_node_alone ? on_first_node : on_rest).exprs.push_back(expr);
         }
-    }
-    if (linear_pattern_split_at) {
+
         BoundPart part;
         if (!outer_vars.count(first_var)) {
             part = part_to_bound_element(linear_pattern_vars, outer_vars, base_plans, reading_plans);
@@ -1180,56 +1207,127 @@ void PathBindingIterConstructor::visit(OpLinearPattern& op_linear_pattern)
         if (outer_vars.count(first_var)) {
             first_node->set_outer_vars({ first_var });
         }
+        path_start = { true, true, false };
+        auto first_part = filter_path(std::move(first_node), on_first_node);
 
         // the rest starts at the node, as a linear pattern does that is not the first of its path
-        set_inputs({ first_var });
-        const auto rest_first = few_first(base_plans);
-        auto rest_iter = leapfrog_iter(base_plans, rest_first);
-        if (rest_iter == nullptr) {
-            rest_iter = checks_first(base_plans, rest_first)->get_binding_iter();
-        }
-        auto rest = std::make_unique<LinearPatternPath>(std::move(rest_iter), std::move(linear_pattern_vars));
-        rest->set_outer_vars(std::move(outer_vars));
-        rest->set_off_path_vars(std::move(linear_pattern_off_path_vars));
-        tmp_path = std::make_unique<ExtendRight>(std::move(first_node), std::move(rest));
+        auto rest = plan_step(
+            std::move(base_plans),
+            std::move(linear_pattern_vars),
+            std::move(outer_vars),
+            std::move(linear_pattern_off_path_vars),
+            !reading_plans.empty(),
+            on_rest
+        );
+        tmp_path = std::make_unique<ExtendRight>(std::move(first_part), std::move(rest));
+        path_start = { true, true, true };
 
         graph_pattern_vars.insert(assigned_vars.begin(), assigned_vars.end());
         is_first_iter = false;
         return;
     }
 
+    // the whole pattern, from where its scan starts
     tmp_iter = leapfrog_iter(base_plans, first_plan);
     if (tmp_iter == nullptr) {
         tmp_iter = checks_first(base_plans, first_plan)->get_binding_iter();
     }
 
-    // after an edge the pattern starts with that edge: a second plan has it bound and starts there
-    std::unique_ptr<BindingIter> edge_join_iter;
-    if (!is_first_iter && starts_with_edge && !first_edge_is_outer) {
-        auto first_edge = linear_pattern_vars[1];
-        // visit(OpEdge) adds the plan of the first edge before any other plan of the pattern
-        assert(base_plans[0]->get_vars().count(first_edge));
-        for (auto& plan : base_plans) {
-            plan->set_input_vars({ first_edge });
-        }
-        edge_join_iter = GreedyOptimizer::get_plan(base_plans, 0)->get_binding_iter();
-    }
-
+    const bool one_node = linear_pattern_vars.size() == 1;
     auto linear_pattern_path = std::make_unique<LinearPatternPath>(
         std::move(tmp_iter),
         std::move(linear_pattern_vars)
     );
     linear_pattern_path->set_outer_vars(std::move(outer_vars));
     linear_pattern_path->set_off_path_vars(std::move(linear_pattern_off_path_vars));
-    linear_pattern_path->set_edge_join_iter(std::move(edge_join_iter));
     tmp_path = std::move(linear_pattern_path);
+    path_start = { one_node, one_node, false };
 
     if (graph_pattern_vars.count(first_var)) {
         tmp_path = std::make_unique<CheckRepeatedVariable>(std::move(tmp_path), first_var);
+        path_start = {};
     }
+    tmp_path = filter_path(std::move(tmp_path), conditions);
 
     graph_pattern_vars.insert(assigned_vars.begin(), assigned_vars.end());
     is_first_iter = false;
+}
+
+std::unique_ptr<PathBindingIter> PathBindingIterConstructor::plan_step(
+    std::vector<std::unique_ptr<Plan>>&& plans,
+    std::vector<VarId>&& pattern_vars,
+    std::set<VarId>&& outer_vars,
+    std::set<VarId>&& off_path_vars,
+    bool reads_bound,
+    const StepConditions& conditions
+)
+{
+    const auto first_var = pattern_vars.front();
+    for (auto& plan : plans) {
+        const auto vars_before = plan->get_vars().size();
+        plan->set_input_vars({ first_var });
+        reads_bound = reads_bound || plan->get_vars().size() < vars_before;
+    }
+
+    // MATCH COLLAPSE: pattern starts with an edge. Bound before the pattern, the edge is a lookup,
+    // plans[0]: the scan starts from it. Else, where a plan reads a bound element, the 1st element
+    // or one bound before the pattern, a property scan of few rows goes first, after the checks
+    const bool starts_with_edge = off_path_vars.count(first_var);
+    const bool first_edge_is_outer = starts_with_edge && outer_vars.count(pattern_vars[1]);
+    std::optional<size_t> first_plan;
+    if (first_edge_is_outer) {
+        first_plan = 0;
+    } else if (reads_bound) {
+        first_plan = few_first(plans);
+    }
+    auto scan = leapfrog_iter(plans, first_plan);
+    if (scan == nullptr) {
+        scan = checks_first(plans, first_plan)->get_binding_iter();
+    }
+
+    // after an edge the pattern starts with that edge: a second plan has it bound and starts there
+    std::unique_ptr<BindingIter> edge_join_iter;
+    if (starts_with_edge && !first_edge_is_outer) {
+        auto first_edge = pattern_vars[1];
+        // visit(OpEdge) adds the plan of the first edge before any other plan of the pattern
+        assert(plans[0]->get_vars().count(first_edge));
+        for (auto& plan : plans) {
+            plan->set_input_vars({ first_edge });
+        }
+        edge_join_iter = GreedyOptimizer::get_plan(plans, 0)->get_binding_iter();
+    }
+
+    const bool one_node = pattern_vars.size() == 1;
+    auto linear_pattern_path = std::make_unique<LinearPatternPath>(std::move(scan), std::move(pattern_vars));
+    linear_pattern_path->set_outer_vars(std::move(outer_vars));
+    linear_pattern_path->set_off_path_vars(std::move(off_path_vars));
+    linear_pattern_path->set_edge_join_iter(std::move(edge_join_iter));
+    std::unique_ptr<PathBindingIter> step = std::move(linear_pattern_path);
+    path_start = { one_node, one_node, false };
+
+    if (graph_pattern_vars.count(first_var)) {
+        step = std::make_unique<CheckRepeatedVariable>(std::move(step), first_var);
+        path_start = {};
+    }
+    return filter_path(std::move(step), conditions);
+}
+
+std::unique_ptr<PathBindingIter> PathBindingIterConstructor::filter_path(
+    std::unique_ptr<PathBindingIter> path,
+    const StepConditions& conditions
+)
+{
+    if (conditions.exprs.empty()) {
+        return path;
+    }
+    // the filter is the source of PatternAutomaton::from_tree, unless it is over an ExtendRight
+    path_start = { path_start.one_node, !path_start.join && path_start.one_node_source, false };
+    return path_filter(
+        std::move(path),
+        conditions.exprs,
+        conditions.every_path ? &properties_read_by_filters : nullptr,
+        conditions.every_path ? &endpoints_read_by_filters : nullptr
+    );
 }
 
 void PathBindingIterConstructor::visit(OpNode& op_node)

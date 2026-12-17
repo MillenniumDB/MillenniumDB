@@ -30,12 +30,6 @@ public:
     // MATCH COLLAPSE: the scan of the pattern with its first edge bound, for an edge·edge join
     void set_edge_join_iter(std::unique_ptr<BindingIter>&& iter);
 
-    // Whether the pattern is one node. Its scan then sets all it reads on every call of next
-    bool is_one_node() const
-    {
-        return pattern_size == 1;
-    }
-
     // node, (edge, direction, node)*
     const std::vector<VarId>& get_vars() const
     {
