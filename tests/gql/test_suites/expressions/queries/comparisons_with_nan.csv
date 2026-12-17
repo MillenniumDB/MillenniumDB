@@ -1,2 +1,2 @@
-nan_gt,gt_nan,nan_ge_nan,lists_lt,nan_eq_nan
-NULL,NULL,NULL,NULL,false
+nan_gt,gt_nan,nan_ge_nan,lists_lt,nan_eq_nan,nan_ge,le_nan
+false,false,false,false,false,false,false

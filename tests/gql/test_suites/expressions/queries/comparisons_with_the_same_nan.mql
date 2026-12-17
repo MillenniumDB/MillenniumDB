@@ -1,0 +1,5 @@
+LET v = SQRT(-1)
+LET l = [1, SQRT(-1)]
+LET n = [l]
+RETURN v <= v AS nan_le_itself, v >= v AS nan_ge_itself, l <= l AS list_le_itself, l < l AS list_lt_itself,
+       v = v AS nan_eq_itself, v <> v AS nan_ne_itself, n >= n AS nested_ge_itself

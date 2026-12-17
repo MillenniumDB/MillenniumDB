@@ -23,11 +23,13 @@ public:
         auto rhs_oid = rhs->eval(binding);
 
         bool error;
-        bool res = GQL::Comparisons::strict_compare(lhs_oid, rhs_oid, &error) > 0;
+        bool unordered;
+        const auto cmp = GQL::Comparisons::strict_compare(lhs_oid, rhs_oid, &error, &unordered);
         if (error) {
             return ObjectId::get_null();
         }
-        return GQL::Conversions::pack_bool(res);
+        // a NaN is neither less than, equal to nor greater than any number
+        return GQL::Conversions::pack_bool(!unordered && cmp > 0);
     }
 
     void accept_visitor(BindingExprVisitor& visitor) override
