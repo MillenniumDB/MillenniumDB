@@ -137,7 +137,10 @@ public:
         // nodes and edges alternate, and an edge starts and ends at the nodes next to it
         assert(elements.empty() || elements.back().element.is_edge != element.is_edge);
         assert(elements.empty() || elements.back().element.end_node() == element.start_node());
-        elements.push_back({ element, { var } });
+        // the variable is inserted as it is: built from a list, the set would sort it
+        auto& bound = elements.emplace_back();
+        bound.element = element;
+        bound.vars.insert(var);
     }
 
     // Concatenates other to the right of this path. The last element of this path and the first
