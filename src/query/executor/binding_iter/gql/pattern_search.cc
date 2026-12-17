@@ -1,9 +1,12 @@
 #include "pattern_search.h"
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 #include <string>
 
+#include "graph_models/common/datatypes/datetime.h"
+#include "graph_models/gql/comparisons.h"
 #include "graph_models/gql/conversions.h"
 #include "linear_pattern_path.h"
 #include "path_filter.h"
@@ -133,6 +136,42 @@ enum Side {
     REST = 2, // the rest of the step
     OUTSIDE = 4, // neither: bound before the pattern, or at the start of the search
 };
+
+// The kind of a value that a range step can sort, or 0. Values of one kind compare as the operators
+// compare them, in one order and without an error: integers; floats but NaN; dates, times or
+// datetimes, where a datetimestamp is a datetime, with a time zone or without one. A value that
+// keeps its year alone compares by its year, which no value of full precision has
+uint64_t range_kind(ObjectId value)
+{
+    const uint64_t sub_type = value.get_sub_type();
+    switch (sub_type) {
+    case ObjectId::MASK_INT:
+        return sub_type;
+    case ObjectId::MASK_FLOAT:
+        return std::isnan(Conversions::unpack_float(value)) ? 0 : sub_type;
+    case ObjectId::MASK_DT_DATE:
+    case ObjectId::MASK_DT_TIME:
+    case ObjectId::MASK_DT_DATETIME:
+    case ObjectId::MASK_DT_DATETIMESTAMP: {
+        const DateTime date(value);
+        const uint64_t date_kind = sub_type == ObjectId::MASK_DT_DATETIMESTAMP ? ObjectId::MASK_DT_DATETIME
+                                                                               : sub_type;
+        return date_kind | (date.has_tz() ? 1 : 0);
+    }
+    default:
+        return 0;
+    }
+}
+
+// Whether a value of own_kind compares with the values of kind as their order says: of the same
+// kind, or a number with numbers, which the comparison converts in an order-keeping way
+bool ranks_with(uint64_t own_kind, uint64_t kind)
+{
+    const auto number = [](uint64_t k) {
+        return k == ObjectId::MASK_INT || k == ObjectId::MASK_FLOAT;
+    };
+    return own_kind != 0 && (own_kind == kind || (number(own_kind) && number(kind)));
+}
 } // namespace
 
 PatternSearch::PatternSearch(
@@ -593,19 +632,25 @@ void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, co
             take(std::move(*piece));
         }
     };
-    // the candidates that a value allows, as indexes into the sorted candidates
-    auto allowed = [&](const std::vector<Candidate>& sorted, ObjectId own) -> std::pair<uint32_t, uint32_t> {
+    // the candidates that a value allows, as indexes into the sorted candidates, of kind
+    auto allowed = [&](const std::vector<Candidate>& sorted, uint64_t kind, ObjectId own) {
+        // integers by their ids, which the comparison orders them by
+        const bool ids = kind == ObjectId::MASK_INT && own.get_sub_type() == ObjectId::MASK_INT;
         // the first candidate that is not below the value, or that is above it
         const auto first = [&](bool or_equal) {
             const auto it = std::partition_point(sorted.begin(), sorted.end(), [&](const Candidate& c) {
-                return or_equal ? c.value < own.id : c.value <= own.id;
+                if (ids) {
+                    return or_equal ? c.value.id < own.id : c.value.id <= own.id;
+                }
+                const auto cmp = Comparisons::compare_null_first(c.value, own);
+                return or_equal ? cmp < 0 : cmp <= 0;
             });
             return static_cast<uint32_t>(it - sorted.begin());
         };
         if (range.after) {
-            return { first(!range.strict), static_cast<uint32_t>(sorted.size()) };
+            return std::make_pair(first(!range.strict), static_cast<uint32_t>(sorted.size()));
         }
-        return { 0, first(range.strict) };
+        return std::make_pair(uint32_t { 0 }, first(range.strict));
     };
 
     const NodeStep at { step_index, by.node };
@@ -621,7 +666,8 @@ void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, co
     // them. For a later edge: its first piece, which shows that the edge meets its own conditions
     ObjectId own_value = ObjectId::get_null();
     std::vector<Candidate> read;
-    bool integers = true;
+    // the kind of the values read while they are of one, else 0
+    uint64_t kind = UINT64_MAX;
     uint32_t pieces = 0;
     range.filter->skip_condition(range.comparison);
     step.set_left_boundary(edge);
@@ -636,8 +682,9 @@ void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, co
         const bool passes = Conversions::to_boolean(comparison.eval(*parent_binding)).is_true();
         // a null is above and below nothing: no edge takes it
         if (!value.is_null()) {
-            integers = integers && value.get_sub_type() == ObjectId::MASK_INT;
-            read.push_back({ value.id, pieces, passes ? *piece : std::move(*piece) });
+            const uint64_t value_kind = range_kind(value);
+            kind = kind == UINT64_MAX || kind == value_kind ? value_kind : 0;
+            read.push_back({ value, pieces, passes ? *piece : std::move(*piece) });
         }
         if (passes) {
             take(std::move(*piece));
@@ -648,34 +695,40 @@ void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, co
     if (pieces == 0) {
         return;
     }
-    const bool own_integer = own_value.get_sub_type() == ObjectId::MASK_INT;
-
     if (first_edge) {
         Candidates& added = candidates[at];
-        added.ranged = integers && read.size() >= RANGE_MIN;
+        added.ranged = kind != 0 && read.size() >= RANGE_MIN;
         if (!added.ranged) {
             return;
         }
         stat_range_reads++;
-        std::stable_sort(read.begin(), read.end(), [](const Candidate& a, const Candidate& b) {
-            return a.value < b.value;
-        });
+        // integers by their ids, which the comparison orders them by; any other kind by the comparison
+        if (kind == ObjectId::MASK_INT) {
+            std::stable_sort(read.begin(), read.end(), [](const Candidate& a, const Candidate& b) {
+                return a.value.id < b.value.id;
+            });
+        } else {
+            std::stable_sort(read.begin(), read.end(), [](const Candidate& a, const Candidate& b) {
+                return Comparisons::compare_null_first(a.value, b.value) < 0;
+            });
+        }
         added.sorted = std::move(read);
+        added.kind = kind;
         // what the edge took, as the step returned it
-        if (own_integer) {
-            const auto [from, to] = allowed(added.sorted, own_value);
+        if (ranks_with(range_kind(own_value), kind)) {
+            const auto [from, to] = allowed(added.sorted, kind, own_value);
             taken[by] = range.after ? from : to;
         }
         return;
     }
-    if (!own_integer) {
+    if (!ranks_with(range_kind(own_value), found->second.kind)) {
         run_as_is();
         return;
     }
 
     // what the value allows, less what an earlier edge took by the same transition and count
     const auto& sorted = found->second.sorted;
-    auto [from, to] = allowed(sorted, own_value);
+    auto [from, to] = allowed(sorted, found->second.kind, own_value);
     auto [entry, inserted] = taken.try_emplace(by, range.after ? static_cast<uint32_t>(sorted.size()) : 0);
     uint32_t& bound = entry->second;
     if (range.after) {

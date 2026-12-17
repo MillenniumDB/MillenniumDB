@@ -98,7 +98,11 @@ public:
     int64_t get_minute(bool* error) const noexcept;
     int64_t get_second(bool* error) const noexcept;
 
-    bool has_tz() const noexcept;
+    // whether the value has a time zone; one that keeps its year alone, above 16,383, has none
+    bool has_tz() const noexcept
+    {
+        return (id & LOW_PRES) == 0 && (id & HAS_TZ) != 0;
+    }
     int64_t get_tz_min_offset(bool* error) const noexcept;
 
     std::string get_tz() const noexcept;

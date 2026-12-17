@@ -154,8 +154,10 @@ private:
     // and push would leave them out or queue a state that is never expanded. The rest is pushed
     // in the order the step returns it, so the search and its answers are the same.
     //
-    // Only where the values are integers, whose ids are in the order of the integers, and where
-    // a node has at least RANGE_MIN pieces: a smaller node is cheap to read for each edge.
+    // Only where the values that the pieces of a node read are of one kind, which the comparison of
+    // the operators orders without an error (range_kind in pattern_search.cc), where the value of
+    // the edge compares with them, and where a node has at least RANGE_MIN pieces: a smaller node
+    // is cheap to read for each edge.
     struct RangeStep {
         PathFilter* filter;
         BindingExpr* comparison; // a filter, or a conjunct of one
@@ -167,14 +169,15 @@ private:
     std::vector<std::optional<RangeStep>> range_steps;
 
     struct Candidate {
-        uint64_t value; // the id of an integer
+        ObjectId value;
         uint32_t order; // in which the step returned it
         PathBinding piece; // its first element is the edge it was read after
     };
-    // what a range step can add at a node: ranged if the node is busy and its values integers,
+    // what a range step can add at a node: ranged if the node is busy and its values of one kind,
     // and then sorted by value; otherwise the step is run as it is for each edge into the node
     struct Candidates {
         bool ranged = false;
+        uint64_t kind = 0; // of the values
         std::vector<Candidate> sorted;
     };
     struct NodeStep {
