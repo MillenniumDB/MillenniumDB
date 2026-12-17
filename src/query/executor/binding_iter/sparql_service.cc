@@ -15,7 +15,7 @@ void SparqlService::_begin(Binding& _parent_binding)
 
 bool SparqlService::_next()
 {
-    if (get_query_ctx().thread_info.interruption_requested) {
+    if (__atomic_load_n(&get_query_ctx().thread_info.interruption_requested, __ATOMIC_RELAXED)) {
         throw InterruptedException();
     }
 
