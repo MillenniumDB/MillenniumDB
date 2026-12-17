@@ -25,9 +25,11 @@ namespace GQL {
 // the k least.
 //
 // It is exact when the iterators list every path: with TRAIL, ACYCLIC or SIMPLE, and over walks
-// when every quantifier has an upper bound (PatternRoute::walks). Else, over walks with an
-// unbounded quantifier, a quantifier goes on from an element only the first time it is reached,
-// which is with the fewest iterations and not always the fewest edges.
+// when every quantifier has an upper bound (PatternRoute::walks). So it is for SHORTEST k and ANY
+// k where each quantifier goes on from the first k walks that reach an element
+// (PatternRoute::by_element). Else, over walks with an unbounded quantifier, a quantifier goes on
+// from an element only the first time it is reached, which is with the fewest iterations and not
+// always the fewest edges.
 class PathsPerPair : public BindingIter {
 public:
     // What a selector keeps of the rows of a pair: at most paths rows, of those whose number of

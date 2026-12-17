@@ -1,0 +1,2 @@
+MATCH SHORTEST 2 (a {name:"c0"}) (-[]->)* (b {name:"c0"})
+RETURN count(*) AS n

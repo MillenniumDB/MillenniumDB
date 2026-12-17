@@ -1,9 +1,12 @@
 #pragma once
 
 #include <algorithm>
+#include <optional>
 
 #include "query/parser/op/gql/graph_pattern/op_basic_graph_pattern.h"
+#include "query/parser/op/gql/graph_pattern/op_edge.h"
 #include "query/parser/op/gql/graph_pattern/op_linear_pattern.h"
+#include "query/parser/op/gql/graph_pattern/op_node.h"
 #include "query/parser/op/gql/graph_pattern/op_path_union.h"
 #include "query/parser/op/gql/graph_pattern/op_repetition.h"
 #include "query/parser/op/gql/graph_pattern/op_where.h"
@@ -51,12 +54,24 @@ public:
     // Whether the selector keeps some of the paths of each first and last element. ANY, ANY
     // SHORTEST and SHORTEST 1 do. ALL SHORTEST, SHORTEST k, SHORTEST k GROUP and ANY k do, from
     // every path listed: under TRAIL, ACYCLIC or SIMPLE, and over walks when the pattern is
-    // bounded. Over walks with an unbounded quantifier they select nothing: their rows are the
-    // paths that a quantifier finds going on from an element only the first time it reaches it
+    // bounded. SHORTEST k and ANY k also do over walks whose quantifiers repeat alike (see
+    // iterations_alike), from the first k walks that each quantifier keeps of an element. Over
+    // other walks with an unbounded quantifier they select nothing: their rows are the paths that a
+    // quantifier finds going on from an element only the first time it reaches it
     bool selects_per_pair() const
     {
         return mode.one_path_per_pair()
-            || (mode.selector != PathMode::ALL && (mode.restricted() || bounded()));
+            || (mode.selector != PathMode::ALL && (mode.restricted() || bounded()))
+            || (mode.k_paths_per_pair() && iterations_alike());
+    }
+
+    // Whether each iteration of every quantifier of the pattern adds as many edges as any other of
+    // it, and at least one. A quantifier that goes on with ever more iterations then goes on with
+    // ever more edges, so the walks it keeps of an element can be those of the fewest edges. Under
+    // MATCH COLLAPSE the edge that two iterations share counts once (see Stretch)
+    bool iterations_alike() const
+    {
+        return iterations_alike(*op);
     }
 
     void accept_visitor(OpVisitor& visitor) override
@@ -103,6 +118,107 @@ public:
     }
 
 private:
+    // A part all of whose paths have as many edges, and begin and end alike: at a node, or at an
+    // edge. Under MATCH COLLAPSE a part begins or ends at an edge where its first or last node is
+    // off the path, and two parts that meet at an edge share it
+    struct Stretch {
+        uint64_t edges;
+        bool from_edge;
+        bool to_edge;
+
+        // an iteration of a quantifier over it shares its first edge with the iteration before
+        bool shares_an_edge() const
+        {
+            return from_edge && to_edge;
+        }
+
+        bool operator==(const Stretch& other) const
+        {
+            return edges == other.edges && from_edge == other.from_edge && to_edge == other.to_edge;
+        }
+    };
+
+    static std::optional<Stretch> stretch_of(const Op& part)
+    {
+        if (auto* linear_pattern = dynamic_cast<const OpLinearPattern*>(&part)) {
+            const auto& elements = linear_pattern->patterns;
+            const auto off_path = [](const std::unique_ptr<Op>& element) {
+                auto* node = dynamic_cast<const OpNode*>(element.get());
+                return node != nullptr && !node->on_path;
+            };
+            if (elements.empty()) {
+                return std::nullopt;
+            }
+            Stretch stretch { 0, off_path(elements.front()), off_path(elements.back()) };
+            for (auto& element : elements) {
+                stretch.edges += dynamic_cast<const OpEdge*>(element.get()) != nullptr;
+            }
+            return stretch;
+        }
+        std::optional<Stretch> stretch;
+        if (auto* sequence = dynamic_cast<const OpBasicGraphPattern*>(&part)) {
+            for (auto& element : sequence->patterns) {
+                const auto next = stretch_of(*element);
+                if (!next) {
+                    return std::nullopt;
+                }
+                if (!stretch) {
+                    stretch = next;
+                    continue;
+                }
+                stretch->edges += next->edges - (stretch->to_edge && next->from_edge ? 1 : 0);
+                stretch->to_edge = next->to_edge;
+            }
+        } else if (auto* path_union = dynamic_cast<const OpPathUnion*>(&part)) {
+            for (auto& branch : path_union->op_list) {
+                const auto of_branch = stretch_of(*branch);
+                if (!of_branch || (stretch && !(*stretch == *of_branch))) {
+                    return std::nullopt;
+                }
+                stretch = of_branch;
+            }
+        } else if (auto* where = dynamic_cast<const OpWhere*>(&part)) {
+            stretch = stretch_of(*where->op);
+        } else if (auto* nested = dynamic_cast<const OpGraphPattern*>(&part)) {
+            stretch = stretch_of(*nested->op);
+        } else if (auto* repetition = dynamic_cast<const OpRepetition*>(&part)) {
+            stretch = stretch_of(*repetition->op);
+            if (!stretch || repetition->upper != repetition->lower || repetition->lower == 0) {
+                return std::nullopt;
+            }
+            const uint64_t shared = stretch->shares_an_edge() ? repetition->lower - 1 : 0;
+            stretch->edges = stretch->edges * repetition->lower - shared;
+        }
+        return stretch;
+    }
+
+    static bool iterations_alike(const Op& part)
+    {
+        const auto all_alike = [](const std::vector<std::unique_ptr<Op>>& parts) {
+            return std::all_of(parts.begin(), parts.end(), [](const auto& part) {
+                return iterations_alike(*part);
+            });
+        };
+        if (auto* repetition = dynamic_cast<const OpRepetition*>(&part)) {
+            const auto body = stretch_of(*repetition->op);
+            return body && body->edges > (body->shares_an_edge() ? 1 : 0)
+                && iterations_alike(*repetition->op);
+        }
+        if (auto* sequence = dynamic_cast<const OpBasicGraphPattern*>(&part)) {
+            return all_alike(sequence->patterns);
+        }
+        if (auto* path_union = dynamic_cast<const OpPathUnion*>(&part)) {
+            return all_alike(path_union->op_list);
+        }
+        if (auto* where = dynamic_cast<const OpWhere*>(&part)) {
+            return iterations_alike(*where->op);
+        }
+        if (auto* nested = dynamic_cast<const OpGraphPattern*>(&part)) {
+            return nested->iterations_alike();
+        }
+        return dynamic_cast<const OpLinearPattern*>(&part) != nullptr;
+    }
+
     // The parts of a pattern are quantifiers, sequences, unions, parts under a WHERE, parenthesized
     // parts and linear patterns of nodes and edges. A part of another kind is taken as unbounded
     static bool bounded(const Op& part)

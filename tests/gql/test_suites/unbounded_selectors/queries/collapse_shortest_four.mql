@@ -1,0 +1,2 @@
+MATCH COLLAPSE p = SHORTEST 4 (a {name:"s1"}) ( -[x]->()-[y]-> WHERE x.ts < y.ts )+ (b {name:"s3"})
+RETURN p

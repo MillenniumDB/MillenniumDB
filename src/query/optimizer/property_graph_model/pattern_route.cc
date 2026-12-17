@@ -1,5 +1,6 @@
 #include "pattern_route.h"
 
+#include <algorithm>
 #include <vector>
 
 #include "query/parser/op/gql/graph_pattern/op_basic_graph_pattern.h"
@@ -29,6 +30,8 @@ public:
 
     // the variables of the linear patterns, but those bound before the pattern
     std::set<VarId> vars;
+    // those of them inside a quantifier
+    std::set<VarId> quantified_vars;
 
     const OpLinearPattern* first = nullptr;
     std::optional<VarId> first_var; // on the first element of the path
@@ -60,7 +63,9 @@ public:
         } else if (auto* repetition = dynamic_cast<const OpRepetition*>(&op)) {
             has_quantifier = true;
             depth++;
+            quantifiers++;
             walk(*repetition->op);
+            quantifiers--;
             depth--;
         } else if (auto* linear_pattern = dynamic_cast<const OpLinearPattern*>(&op)) {
             add(*linear_pattern);
@@ -70,8 +75,9 @@ public:
 private:
     const std::set<VarId>& vars_before_pattern;
 
-    // how many quantifiers and unions the walk is inside of
+    // how many quantifiers and unions the walk is inside of, and how many quantifiers
     int depth = 0;
+    int quantifiers = 0;
 
     bool seen_linear_pattern = false;
 
@@ -95,6 +101,9 @@ private:
 
         // a variable twice in one linear pattern is a join inside its scan, which is one step
         for (auto var : std::set<VarId>(pattern_vars.begin(), pattern_vars.end())) {
+            if (quantifiers > 0 && !vars_before_pattern.count(var)) {
+                quantified_vars.insert(var);
+            }
             if (!vars_before_pattern.count(var) && !vars.insert(var).second) {
                 by_state = false;
             }
@@ -153,6 +162,15 @@ PatternRoute PatternRoute::of(
     // the pattern is bounded and so has finitely many
     const bool selects = !route.search && pattern.selects_per_pair() && pattern.bounded();
     route.walks = !restricted && (mode.selector == PathMode::ALL || selects);
+
+    // Else, for SHORTEST k and ANY k over walks, from the first k that each quantifier keeps of an
+    // element, where a condition over the pattern does not choose among them
+    const bool reads_inside = conditions.aggregate
+                           || std::any_of(conditions.vars.begin(), conditions.vars.end(), [&](VarId var) {
+                                  return walk.quantified_vars.count(var) || pattern.path_var_id == var;
+                              });
+    route.by_element = mode.k_paths_per_pair() && !restricted && !pattern.bounded()
+                    && pattern.iterations_alike() && !reads_inside;
     return route;
 }
 } // namespace GQL

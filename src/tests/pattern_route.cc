@@ -328,6 +328,160 @@ bool edges_at_the_ends()
     return error;
 }
 
+// MATCH COLLAPSE: -[e]->, or -[e]->()-[f]-> and so on, with the node at each end on the path or not
+std::unique_ptr<Op>
+    collapsed(const std::vector<std::string>& edges, bool from_on_path = false, bool to_on_path = false)
+{
+    const auto node = [&](size_t i) {
+        return var(i < edges.size() ? ".before " + edges[i] : ".after " + edges.back());
+    };
+    std::vector<std::unique_ptr<Op>> elements;
+    for (size_t i = 0; i < edges.size(); i++) {
+        elements.push_back(std::make_unique<OpNode>(node(i), i > 0 || from_on_path));
+        elements.push_back(std::make_unique<OpEdge>(
+            node(i),
+            node(i + 1),
+            var(edges[i]),
+            var("." + edges[i]),
+            OpEdge::Directed
+        ));
+    }
+    elements.push_back(std::make_unique<OpNode>(node(edges.size()), to_on_path));
+    return std::make_unique<OpLinearPattern>(std::move(elements));
+}
+
+PathMode
+    paths(PathMode::Selector selector, uint64_t count, PathMode::Restrictor restrictor = PathMode::DEFAULT)
+{
+    auto res = mode(selector, restrictor);
+    res.path_count = count;
+    return res;
+}
+
+const PathMode SHORTEST_2 = paths(PathMode::SHORTEST_PATH_COUNT, 2);
+
+bool by_element_differs(const std::string& test, Query query, bool expected)
+{
+    OpGraphPattern pattern(std::move(query.path), query.mode, var("p"));
+    const auto route = PatternRoute::of(pattern, vars(query.bound), { query.aggregate, vars(query.read) });
+    if (route.by_element != expected) {
+        std::cerr << test << ": the selector " << (expected ? "does not choose" : "chooses")
+                  << " from the first k walks of each element\n";
+        return true;
+    }
+    return false;
+}
+
+// MATCH SHORTEST 2 (a) (-[e]->)+ (b): SHORTEST k and ANY k over walks with an unbounded quantifier
+// choose from the first k walks that each quantifier keeps of an element. No other selector does,
+// nor do they under a restrictor or over a bounded pattern, nor where a condition over the pattern
+// reads inside a quantifier or the path, or aggregates: it would choose among those walks
+bool by_element()
+{
+    bool error = by_element_differs("SHORTEST 2", { plain(), SHORTEST_2 }, true);
+    error |= by_element_differs("ANY 2", { plain(), paths(PathMode::ANY, 2) }, true);
+    error |= by_element_differs("SHORTEST 1", { plain(), paths(PathMode::SHORTEST_PATH_COUNT, 1) }, false);
+    error |= by_element_differs("ALL SHORTEST", { plain(), mode(PathMode::ALL_SHORTEST) }, false);
+    error |= by_element_differs(
+        "SHORTEST 2 GROUP",
+        { plain(), paths(PathMode::SHORTEST_GROUP_COUNT, 2) },
+        false
+    );
+    error |= by_element_differs(
+        "SHORTEST 2 TRAIL",
+        { plain(), paths(PathMode::SHORTEST_PATH_COUNT, 2, PathMode::TRAIL) },
+        false
+    );
+    // MATCH SHORTEST 2 (a) (-[e]->){1,3} (b)
+    auto up_to_3 = std::make_unique<OpRepetition>(group(sequence(linear({ "x", "e", "y" }))), 1, 3);
+    error |= by_element_differs(
+        "a bounded pattern",
+        { sequence(linear({ "a" }), std::move(up_to_3), linear({ "b" })), SHORTEST_2 },
+        false
+    );
+    // MATCH SHORTEST 2 (a)-[e]->(m) (-[f]->)+ (b), under a condition that reads these
+    error |= by_element_differs(
+        "an inner node",
+        {
+            with_inner_node(),
+            SHORTEST_2,
+            { "a", "m" }
+    },
+        true
+    );
+    error |= by_element_differs("inside the quantifier", { with_inner_node(), SHORTEST_2, { "f" } }, false);
+    error |= by_element_differs("the path", { with_inner_node(), SHORTEST_2, { "p" } }, false);
+    error |= by_element_differs("an aggregate", { with_inner_node(), SHORTEST_2, {}, {}, true }, false);
+    return error;
+}
+
+// MATCH SHORTEST 2 (a) (-[e]-> | -[f]->()-[g]->)+ (b): not where an iteration of a quantifier may
+// add more edges than another, as the first walks to reach an element are then not the shortest.
+// Under MATCH COLLAPSE an iteration that begins and ends at an edge shares its first edge with the
+// iteration before, and adds one edge fewer than it has
+bool iterations_alike()
+{
+    auto over = [](std::unique_ptr<Op> body) {
+        auto quantifier = std::make_unique<OpRepetition>(group(std::move(body)), 1, std::nullopt);
+        return Query { sequence(linear({ "a" }), std::move(quantifier), linear({ "b" })), SHORTEST_2 };
+    };
+    auto twice = [](std::unique_ptr<Op> body) {
+        return sequence(std::make_unique<OpRepetition>(group(std::move(body)), 2, 2));
+    };
+    auto one = [] {
+        return sequence(linear({ "x", "e", "y" }));
+    };
+    auto two = [](const std::string& e, const std::string& f) {
+        return sequence(linear({ "x", e, "z", f, "y" }));
+    };
+
+    bool error = by_element_differs("one edge or two", over(either(one(), two("f", "g"))), false);
+    error |= by_element_differs("two edges either way", over(either(two("e", "f"), two("g", "h"))), true);
+    // ((-[e]->)+ -[f]->)+ and ((-[e]->){2})+
+    error |= by_element_differs(
+        "a quantifier inside",
+        over(sequence(plus("x", "e", "z"), linear({ "z", "f", "y" }))),
+        false
+    );
+    error |= by_element_differs("an exact quantifier inside", over(twice(one())), true);
+
+    // MATCH COLLAPSE SHORTEST 2 (a) ( -[e]->()-[f]-> )+ (b), and the body in its other forms
+    error |= by_element_differs("from an edge to an edge", over(sequence(collapsed({ "e", "f" }))), true);
+    error |= by_element_differs("one edge, shared", over(sequence(collapsed({ "e" }))), false);
+    error |= by_element_differs("one edge to a node", over(sequence(collapsed({ "e" }, false, true))), true);
+    error |= by_element_differs(
+        "from an edge or from a node",
+        over(either(sequence(collapsed({ "e", "f" })), sequence(collapsed({ "g", "h" }, true, false)))),
+        false
+    );
+    error |= by_element_differs(
+        "to an edge or to a node",
+        over(either(sequence(collapsed({ "e", "f" })), sequence(collapsed({ "g", "h" }, false, true)))),
+        false
+    );
+    // ( -[e]->()-[f]-> ( -[g]-> ) | -[h]->()-[i]-> )+ : f and g are one edge, so two either way
+    error |= by_element_differs(
+        "two parts that meet at an edge",
+        over(either(
+            sequence(collapsed({ "e", "f" }), group(sequence(collapsed({ "g" })))),
+            sequence(collapsed({ "h", "i" }))
+        )),
+        true
+    );
+    // ( ( -[e]->()-[f]-> ){2} | -[g]->()-[h]->()-[i]-> )+ : three edges either way; not with a fourth
+    error |= by_element_differs(
+        "two edges twice or three",
+        over(either(twice(collapsed({ "e", "f" })), sequence(collapsed({ "g", "h", "i" })))),
+        true
+    );
+    error |= by_element_differs(
+        "two edges twice or four",
+        over(either(twice(collapsed({ "e", "f" })), sequence(collapsed({ "g", "h", "i", "j" })))),
+        false
+    );
+    return error;
+}
+
 int main()
 {
     QueryContext ctx;
@@ -341,6 +495,8 @@ int main()
     tests.push_back(&conditions);
     tests.push_back(&ends);
     tests.push_back(&edges_at_the_ends);
+    tests.push_back(&by_element);
+    tests.push_back(&iterations_alike);
 
     auto error = false;
 
