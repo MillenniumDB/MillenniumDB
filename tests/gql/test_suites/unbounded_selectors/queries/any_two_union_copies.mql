@@ -1,0 +1,2 @@
+MATCH p = ANY 2 (a {name:"p0"}) (-[:F]-> | -[:E]->)+ (b {name:"p2"})
+RETURN p

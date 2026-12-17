@@ -800,6 +800,8 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
             bound_vars.insert(*op_graph_pattern.path_var_id);
         }
 
+        // SHORTEST k and ANY k count a path that the pattern matches in two ways once
+        const bool distinct = mode.k_paths_per_pair() && op_graph_pattern.may_repeat_paths();
         const bool search = pattern_route.search;
         one_per_pair_selector = false;
         const bool start_by_start = path_start.one_node;
@@ -850,12 +852,14 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
                 pattern_paths = paths;
                 pattern_mode = mode;
                 pattern_start_by_start = start_by_start;
+                pattern_distinct = distinct;
             } else {
                 tmp_iter = std::make_unique<PathsPerPair>(
                     std::move(tmp_iter),
                     *paths,
                     PathsPerPair::Selection::of(mode),
-                    start_by_start
+                    start_by_start,
+                    distinct
                 );
             }
         }
@@ -951,7 +955,8 @@ void PathBindingIterConstructor::visit(OpWhere& op_filter)
             std::move(tmp_iter),
             *std::exchange(pattern_paths, nullptr),
             PathsPerPair::Selection::of(pattern_mode),
-            pattern_start_by_start
+            pattern_start_by_start,
+            pattern_distinct
         );
     }
 }

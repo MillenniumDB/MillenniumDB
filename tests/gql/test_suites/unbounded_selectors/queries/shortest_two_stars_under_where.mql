@@ -1,0 +1,2 @@
+MATCH p = SHORTEST 2 (a {name:"q0"}) ( (u)(-[]->)*(-[]->)*(w) WHERE u.name < w.name ) (b {name:"q2"})
+RETURN p

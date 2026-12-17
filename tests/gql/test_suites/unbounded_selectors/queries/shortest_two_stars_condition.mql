@@ -1,0 +1,2 @@
+MATCH SHORTEST 2 (a {name:"q0"}) (-[]->)* (-[]->)* (b WHERE b.name > a.name)
+RETURN count(*) AS n

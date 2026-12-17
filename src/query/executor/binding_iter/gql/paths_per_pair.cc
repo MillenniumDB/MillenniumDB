@@ -49,12 +49,15 @@ PathsPerPair::PathsPerPair(
     std::unique_ptr<BindingIter> child,
     const PathToBinding& paths,
     Selection selection,
-    bool start_by_start
+    bool start_by_start,
+    bool distinct
 ) :
     child(std::move(child)),
     paths(paths),
     selection(selection),
-    start_by_start(start_by_start)
+    start_by_start(start_by_start),
+    // with one path for each pair, any copy will do
+    distinct(distinct && selection.paths > 1 && selection.paths != ALL_ROWS)
 { }
 
 void PathsPerPair::_begin(Binding& _parent_binding)
@@ -74,6 +77,7 @@ void PathsPerPair::clear()
 {
     start.reset();
     erase_all(returned);
+    erase_all(returned_paths);
     erase_all(rows_of);
     kept.clear();
     next_pair = 0;
@@ -85,10 +89,13 @@ void PathsPerPair::clear()
 
 PathsPerPair::Row PathsPerPair::current_row() const
 {
-    Row row { paths.ends(), {} };
+    Row row { paths.ends(), {}, {} };
     row.values.reserve(parent_binding->size);
     for (size_t i = 0; i < parent_binding->size; i++) {
         row.values.push_back((*parent_binding)[VarId(i)]);
+    }
+    if (distinct) {
+        row.path = paths.path().without_internal_vars();
     }
     return row;
 }
@@ -116,6 +123,14 @@ void PathsPerPair::keep(Row&& row)
     auto group = groups.begin() + of_pair.shorter(edges);
     if (group == groups.end() || group->edges != edges) {
         group = groups.insert(group, Group { edges, {} });
+    } else if (distinct) {
+        // a copy of a path would have as many edges: it is in this group, if it is kept
+        const auto same = [&](const Row& kept_row) {
+            return kept_row.path == row.path;
+        };
+        if (std::any_of(group->rows.begin(), group->rows.end(), same)) {
+            return;
+        }
     }
     group->rows.push_back(std::move(row));
     of_pair.rows++;
@@ -186,10 +201,22 @@ bool PathsPerPair::_next()
             if (start_by_start && !(start && *start == ends.first)) {
                 start = ends.first;
                 erase_all(returned);
+                erase_all(returned_paths);
             }
-            if (++returned[pair_of(ends)] <= selection.paths) {
-                return true;
+            auto& count = returned[pair_of(ends)];
+            if (count >= selection.paths) {
+                continue;
             }
+            if (distinct) {
+                auto path = paths.path().without_internal_vars();
+                auto& of_pair = returned_paths[pair_of(ends)];
+                if (std::find(of_pair.begin(), of_pair.end(), path) != of_pair.end()) {
+                    continue;
+                }
+                of_pair.push_back(std::move(path));
+            }
+            count++;
+            return true;
         }
         return false;
     }
@@ -228,7 +255,7 @@ void PathsPerPair::print(std::ostream& os, int indent, bool stats) const
     };
     os << std::string(indent, ' ') << "PathsPerPair(" << (selection.shortest ? "fewest edges" : "first")
        << ", paths: " << bound(selection.paths) << ", groups: " << bound(selection.groups)
-       << (start_by_start ? ", start by start" : "") << ")\n";
+       << (start_by_start ? ", start by start" : "") << (distinct ? ", distinct" : "") << ")\n";
     child->print(os, indent + 2, stats);
 }
 } // namespace GQL

@@ -52,11 +52,11 @@ bool PathToBinding::_next()
 {
     restore_overwritten_values();
 
-    auto list = child_iter->next();
-    while (list != nullptr && list->breaks(restrictor)) {
-        list = child_iter->next();
+    current_path = child_iter->next();
+    while (current_path != nullptr && current_path->breaks(restrictor)) {
+        current_path = child_iter->next();
     }
-    if (list == nullptr) {
+    if (current_path == nullptr) {
         return false;
     }
 
@@ -69,11 +69,11 @@ bool PathToBinding::_next()
     std::map<VarId, std::vector<ObjectId>> groups;
 
     current_ends = {};
-    if (!list->elements.empty()) {
-        current_ends.first = list->elements.front().element;
-        current_ends.last = list->elements.back().element;
+    if (!current_path->elements.empty()) {
+        current_ends.first = current_path->elements.front().element;
+        current_ends.last = current_path->elements.back().element;
     }
-    for (auto& [element, vars] : list->elements) {
+    for (auto& [element, vars] : current_path->elements) {
         current_ends.edges += element.is_edge;
         for (auto& var : vars) {
             if (!types[var].is_group()) {
@@ -88,7 +88,7 @@ bool PathToBinding::_next()
         parent_binding->add(var, GQL::Conversions::pack_list(oids));
     }
     if (build_path) {
-        assign_path_var(list);
+        assign_path_var(current_path);
     }
 
     return true;

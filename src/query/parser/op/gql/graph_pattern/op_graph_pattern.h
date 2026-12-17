@@ -74,6 +74,19 @@ public:
         return iterations_alike(*op);
     }
 
+    // Whether two rows of the pattern can hold one path, matched in two ways with the same named
+    // variables: through two branches of a union, or with its edges shared out differently between
+    // two quantifiers. GPML keeps one copy of such a path before a selector counts, so SHORTEST k
+    // and ANY k count paths, not the ways they match. A quantifier returns each path that it
+    // matches once (Repetition), so only the unions and quantifiers outside every quantifier count
+    bool may_repeat_paths() const
+    {
+        uint64_t unions = 0;
+        uint64_t quantifiers = 0;
+        count_outer_unions_and_quantifiers(*op, unions, quantifiers);
+        return unions > 0 || quantifiers > 1;
+    }
+
     void accept_visitor(OpVisitor& visitor) override
     {
         visitor.visit(*this);
@@ -244,6 +257,26 @@ private:
             return nested->bounded();
         }
         return dynamic_cast<const OpLinearPattern*>(&part) != nullptr;
+    }
+
+    static void count_outer_unions_and_quantifiers(const Op& part, uint64_t& unions, uint64_t& quantifiers)
+    {
+        if (dynamic_cast<const OpRepetition*>(&part) != nullptr) {
+            quantifiers++;
+        } else if (auto* sequence = dynamic_cast<const OpBasicGraphPattern*>(&part)) {
+            for (const auto& pattern : sequence->patterns) {
+                count_outer_unions_and_quantifiers(*pattern, unions, quantifiers);
+            }
+        } else if (auto* path_union = dynamic_cast<const OpPathUnion*>(&part)) {
+            unions++;
+            for (const auto& branch : path_union->op_list) {
+                count_outer_unions_and_quantifiers(*branch, unions, quantifiers);
+            }
+        } else if (auto* where = dynamic_cast<const OpWhere*>(&part)) {
+            count_outer_unions_and_quantifiers(*where->op, unions, quantifiers);
+        } else if (auto* nested = dynamic_cast<const OpGraphPattern*>(&part)) {
+            count_outer_unions_and_quantifiers(*nested->op, unions, quantifiers);
+        }
     }
 };
 } // namespace GQL

@@ -40,6 +40,12 @@ public:
         return current_ends;
     }
 
+    // The path of the current row, its elements with the variables that bind them
+    const PathBinding& path() const
+    {
+        return *current_path;
+    }
+
     std::unique_ptr<PathBindingIter> child_iter;
 
     std::optional<VarId> path_var = std::nullopt;
@@ -64,6 +70,8 @@ private:
     ObjectId empty_list;
 
     Ends current_ends;
+
+    std::unique_ptr<PathBinding> current_path;
 
     void restore_overwritten_values();
 };
