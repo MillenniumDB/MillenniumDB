@@ -1,0 +1,4 @@
+MATCH (x: ArithmeticNode)
+LET v = CASE WHEN x.exp_value < 0 THEN SQRT(x.exp_value) ELSE x.exp_value END
+FILTER NOT (v < 3)
+RETURN x.exp_value

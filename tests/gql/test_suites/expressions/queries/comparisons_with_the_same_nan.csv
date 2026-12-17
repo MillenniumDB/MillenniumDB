@@ -1,0 +1,2 @@
+nan_le_itself,nan_ge_itself,list_le_itself,list_lt_itself,nan_eq_itself,nan_ne_itself,nested_ge_itself
+false,false,false,false,false,true,false

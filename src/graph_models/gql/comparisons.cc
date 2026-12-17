@@ -13,17 +13,36 @@
 
 using namespace GQL;
 
+// Whether oid is a float or a double that is NaN, or a list that holds one at any depth
+static bool has_nan(ObjectId oid)
+{
+    switch (GQL_OID::get_generic_sub_type(oid)) {
+    case GQL_OID::GenericSubType::FLOAT:
+        return std::isnan(Conversions::unpack_float(oid));
+    case GQL_OID::GenericSubType::DOUBLE:
+        return std::isnan(Conversions::unpack_double(oid));
+    default:
+        break;
+    }
+    if (GQL_OID::get_generic_type(oid) == GQL_OID::GenericType::LIST) {
+        const auto list = Conversions::unpack_list(oid);
+        return std::any_of(list.begin(), list.end(), has_nan);
+    }
+    return false;
+}
+
 // returns negative number if lhs < rhs,
 // returns 0 if lhs == rhs
 // returns positive number if lhs > rhs
 // For operators use Normal mode (default).
 // For expressions use Strict mode.
 template<Comparisons::Mode mode, bool null_first>
-int64_t Comparisons::_compare(ObjectId lhs_oid, ObjectId rhs_oid, bool* error)
+int64_t Comparisons::_compare(ObjectId lhs_oid, ObjectId rhs_oid, bool* error, bool* unordered)
 {
     if constexpr (mode == Comparisons::Mode::Strict) {
-        assert(error != nullptr);
+        assert(error != nullptr && unordered != nullptr);
         *error = false;
+        *unordered = false;
 
         // in an expression, a comparison with null is null: nulls only have an order for sorting
         if (lhs_oid.is_null() || rhs_oid.is_null()) {
@@ -33,6 +52,10 @@ int64_t Comparisons::_compare(ObjectId lhs_oid, ObjectId rhs_oid, bool* error)
     }
 
     if (lhs_oid == rhs_oid) {
+        if constexpr (mode == Comparisons::Mode::Strict) {
+            // NaN is unordered even with itself, and so is a list that holds one
+            *unordered = has_nan(lhs_oid);
+        }
         return 0;
     }
     if (null_first) {
@@ -72,6 +95,25 @@ int64_t Comparisons::_compare(ObjectId lhs_oid, ObjectId rhs_oid, bool* error)
         return StringManager::compare(lhs_buffer, rhs_buffer, lhs_size, rhs_size);
     }
     case GQL_OID::GenericType::NUMERIC: {
+        // NaN has a place in the order: after every other number, and equal to any NaN. For the
+        // operators it is unordered: neither less than, equal to nor greater than any number, so
+        // they answer false, as `=` does
+        const auto compare_floating = [&](auto lhs, auto rhs) -> int64_t {
+            const bool lhs_nan = std::isnan(lhs);
+            const bool rhs_nan = std::isnan(rhs);
+            if (lhs_nan || rhs_nan) {
+                if constexpr (mode == Comparisons::Mode::Strict) {
+                    *unordered = true;
+                    return 0;
+                } else {
+                    return static_cast<int64_t>(lhs_nan) - static_cast<int64_t>(rhs_nan);
+                }
+            }
+            if (lhs == rhs) {
+                return 0;
+            }
+            return lhs < rhs ? -1 : 1;
+        };
         auto lhs_sub_t = lhs_oid.get_sub_type();
         auto rhs_sub_t = rhs_oid.get_sub_type();
         // Integer optimization
@@ -97,30 +139,11 @@ int64_t Comparisons::_compare(ObjectId lhs_oid, ObjectId rhs_oid, bool* error)
             }
         }
         case Conversions::OpType::FLOAT: {
-            auto lhs = Conversions::to_float(lhs_oid);
-            auto rhs = Conversions::to_float(rhs_oid);
-            // Cant just return subtraction and implicit cast to int
-            // because of overflow for big floats when casting to in.
-            if (lhs == rhs) {
-                return 0;
-            } else if (lhs < rhs) {
-                return -1;
-            } else {
-                return 1;
-            }
+            // not a subtraction cast to an integer, which overflows for big floats
+            return compare_floating(Conversions::to_float(lhs_oid), Conversions::to_float(rhs_oid));
         }
         case Conversions::OpType::DOUBLE: {
-            auto lhs = Conversions::to_double(lhs_oid);
-            auto rhs = Conversions::to_double(rhs_oid);
-            // Cant just return subtraction and implicit cast to int
-            // because of overflow for big floats when casting to in.
-            if (lhs == rhs) {
-                return 0;
-            } else if (lhs < rhs) {
-                return -1;
-            } else {
-                return 1;
-            }
+            return compare_floating(Conversions::to_double(lhs_oid), Conversions::to_double(rhs_oid));
         }
         default:
             throw LogicException("This should never happen");
@@ -160,9 +183,10 @@ int64_t Comparisons::_compare(ObjectId lhs_oid, ObjectId rhs_oid, bool* error)
         const std::vector<ObjectId> rhs_list = Conversions::unpack_list(rhs_oid);
 
         for (size_t i = 0; i < lhs_list.size() && i < rhs_list.size(); i++) {
-            const auto cmp = _compare<mode, null_first>(lhs_list[i], rhs_list[i], error);
+            const auto cmp = _compare<mode, null_first>(lhs_list[i], rhs_list[i], error, unordered);
             if constexpr (mode == Comparisons::Mode::Strict) {
-                if (*error) {
+                // a null, a value that cannot be compared or a NaN decides, as the first difference
+                if (*error || *unordered) {
                     return 0;
                 }
             }
@@ -201,9 +225,6 @@ int64_t Comparisons::_compare(ObjectId lhs_oid, ObjectId rhs_oid, bool* error)
     }
 }
 
-template int64_t
-    Comparisons::_compare<Comparisons::Mode::Normal, true>(ObjectId lhs_oid, ObjectId rhs_oid, bool* error);
-template int64_t
-    Comparisons::_compare<Comparisons::Mode::Strict, true>(ObjectId lhs_oid, ObjectId rhs_oid, bool* error);
-template int64_t
-    Comparisons::_compare<Comparisons::Mode::Normal, false>(ObjectId lhs_oid, ObjectId rhs_oid, bool* error);
+template int64_t Comparisons::_compare<Comparisons::Mode::Normal, true>(ObjectId, ObjectId, bool*, bool*);
+template int64_t Comparisons::_compare<Comparisons::Mode::Strict, true>(ObjectId, ObjectId, bool*, bool*);
+template int64_t Comparisons::_compare<Comparisons::Mode::Normal, false>(ObjectId, ObjectId, bool*, bool*);
