@@ -118,6 +118,7 @@ set(TEST_TARGETS
     path_binding
     regular_path_expr_to_rpq_dfa
     scsu-test
+    sparql_service
     tensor_operations
     text_index_normalize_tokenize
     variable_set

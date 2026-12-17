@@ -47,8 +47,11 @@ public:
     uint64_t network_requests = 0;
 
 private:
+    void assign_unfixed_nulls();
+
     Binding* parent_binding;
 
     bool failed; // Used when the SILENT token is present
+    bool silent_returned; // Ensures SILENT returns a single empty binding per failed call
     bool first_next; // Try to consume API in the first next
 };
