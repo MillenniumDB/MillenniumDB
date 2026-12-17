@@ -5,6 +5,7 @@
 #include "query/parser/op/gql/graph_pattern/path_mode.h"
 #include "query/var_id.h"
 #include <deque>
+#include <map>
 #include <memory>
 #include <set>
 
@@ -15,7 +16,8 @@ public:
         uint64_t lower,
         std::optional<uint64_t> upper,
         GQL::PathMode::Restrictor restrictor = GQL::PathMode::DEFAULT,
-        bool once = false
+        bool once = false,
+        uint64_t kept = 1
     );
 
     void begin(Binding& binding) override;
@@ -56,8 +58,9 @@ private:
     std::unique_ptr<PathBindingIter> child_iter;
 
     bool pending = false;
-    // the elements reached, each with its number of iterations capped at the lower bound
-    std::set<std::pair<PathElement, uint64_t>> visited;
+    // the elements reached, each with its number of iterations capped at the lower bound, and how
+    // many paths went on from it
+    std::map<std::pair<PathElement, uint64_t>, uint64_t> reached;
     // with a restrictor and not once, the paths reached instead
     std::set<std::pair<PathBinding, uint64_t>> visited_paths;
     std::deque<std::pair<PathBinding, uint64_t>> queue;
@@ -68,12 +71,16 @@ private:
     uint64_t upper;
 
     // WALK, TRAIL, ACYCLIC or SIMPLE: every path that keeps it, which for WALK is every walk.
-    // DEFAULT: one path per element reached
+    // DEFAULT: the first paths that reach each element, as many as kept
     const GQL::PathMode::Restrictor restrictor;
     const bool restricted;
     // a restrictor over a body without unions or quantifiers, which reaches each path once:
     // no set of paths, and the newest path goes on first, so the queue stays short
     const bool once;
+    // Without a restrictor, how many of the paths that reach an element go on from it: 1, or k for
+    // SHORTEST k and ANY k (PatternRoute::by_element). The search reaches an element with ever more
+    // iterations, so these are the paths with the fewest
+    const uint64_t kept;
 
     // set when a search starts, as a Repetition may be asked for a result before it has a boundary
     bool return_zero_length = false;

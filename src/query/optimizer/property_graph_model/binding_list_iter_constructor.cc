@@ -765,9 +765,7 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
         const auto& mode = op_graph_pattern.mode;
         const bool one_per_pair = mode.one_path_per_pair();
         const bool shortest = one_per_pair && mode.selector != PathMode::ANY;
-        const bool per_pair = op_graph_pattern.selects_per_pair();
 
-        one_per_pair_selector = per_pair;
         quantifier_or_union_depth = 0;
         vars_before_pattern = assigned_vars;
         properties_read_by_filters.clear();
@@ -775,17 +773,26 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
         const auto* conditions = std::exchange(where_over_pattern, nullptr);
         pattern_route = PatternRoute::of(op_graph_pattern, vars_before_pattern, conditions_read(conditions));
 
+        // Over walks with an unbounded quantifier where a condition over the pattern chooses among
+        // the walks to an element, SHORTEST k and ANY k select nothing
+        const bool unbounded_walks = !mode.restricted() && !op_graph_pattern.bounded();
+        const bool per_pair = op_graph_pattern.selects_per_pair()
+                           && (one_per_pair || !unbounded_walks || pattern_route.by_element);
+        one_per_pair_selector = per_pair;
+
         // ALL, which is the default, wants every path that keeps the restrictor, and every walk
         // when there is none. With a restrictor, what any other selector keeps of a pair is some
         // of those paths, so they are listed too. Without one, so are the walks that a selector
         // chooses from when they are finitely many (PatternRoute::walks). Else a quantifier goes
-        // on from an element only the first time it is reached
+        // on from an element only the first time it is reached, or for SHORTEST k and ANY k the
+        // first k times where that is all they need (PatternRoute::by_element)
         restrictor = PathMode::DEFAULT;
         if (mode.restricted()) {
             restrictor = mode.restrictor;
         } else if (pattern_route.walks) {
             restrictor = PathMode::WALK;
         }
+        kept_per_element = pattern_route.by_element ? mode.path_count : 1;
 
         op_graph_pattern.op->accept_visitor(*this);
 
@@ -970,7 +977,8 @@ void PathBindingIterConstructor::visit(OpRepetition& op_repetition)
             op_repetition.lower,
             op_repetition.upper,
             restrictor,
-            !union_or_quantifier
+            !union_or_quantifier,
+            kept_per_element
         );
         tmp_path = std::make_unique<ExtendRight>(std::move(node_list_iter), std::move(tmp_path));
         path_start = { true, true, true };
@@ -983,7 +991,8 @@ void PathBindingIterConstructor::visit(OpRepetition& op_repetition)
             op_repetition.lower,
             op_repetition.upper,
             restrictor,
-            !union_or_quantifier
+            !union_or_quantifier,
+            kept_per_element
         );
         path_start = {};
     }

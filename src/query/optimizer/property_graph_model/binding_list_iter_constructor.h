@@ -110,6 +110,8 @@ private:
     PathMode::Restrictor restrictor = PathMode::DEFAULT;
     // whether the body has a union or a quantifier: if not, a restrictor reaches each path once
     bool union_or_quantifier = false;
+    // without a restrictor, how many of the paths that reach an element each quantifier goes on from
+    uint64_t kept_per_element = 1;
 
     // ANY, ANY SHORTEST and SHORTEST 1 return one path for each first and last element of the path.
     // PatternSearch finds them where PatternRoute says so. The iterators list the paths of any

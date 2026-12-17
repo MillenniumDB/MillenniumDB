@@ -64,6 +64,7 @@ TEST_SUITES: list[str] = [
     "bound_leapfrog",
     "selector",
     "bounded_walks",
+    "unbounded_selectors",
 ]
 
 # Tests with the following query files fill be ignored

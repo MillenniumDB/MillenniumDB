@@ -1,0 +1,2 @@
+MATCH COLLAPSE ANY 3 (a {name:"s0"}) ( -[x]->()-[y]-> WHERE x.ts < y.ts )+ (b {name:"s3"})
+RETURN count(*) AS n

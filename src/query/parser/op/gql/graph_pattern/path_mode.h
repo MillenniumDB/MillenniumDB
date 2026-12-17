@@ -35,6 +35,12 @@ public:
             && (selector == ANY || selector == ANY_SHORTEST || selector == SHORTEST_PATH_COUNT);
     }
 
+    // ANY k and SHORTEST k, for k above 1, return k paths for each first and last element
+    bool k_paths_per_pair() const
+    {
+        return path_count > 1 && (selector == ANY || selector == SHORTEST_PATH_COUNT);
+    }
+
     // TRAIL, ACYCLIC and SIMPLE: the iterators list every path that keeps the restrictor
     bool restricted() const
     {

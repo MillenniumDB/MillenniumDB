@@ -2,22 +2,26 @@
 
 #include <algorithm>
 #include <cassert>
+#include <map>
 
 Repetition::Repetition(
     std::unique_ptr<PathBindingIter> child_iter,
     uint64_t lower,
     std::optional<uint64_t> upper,
     GQL::PathMode::Restrictor restrictor,
-    bool once
+    bool once,
+    uint64_t kept
 ) :
     child_iter(std::move(child_iter)),
     lower(lower),
     // no cap: with a restrictor no edge or no node repeats, and an iteration that adds nothing goes
-    // no further; without one, the search goes on from an element only the first time it is reached
+    // no further; without one, the search goes on from an element only from the first paths that
+    // reach it
     upper(upper.value_or(UINT64_MAX)),
     restrictor(restrictor),
     restricted(restrictor != GQL::PathMode::DEFAULT),
-    once(restricted && once)
+    once(restricted && once),
+    kept(kept)
 {
     // every walk is only asked for under an upper bound: CheckUnboundedRepetition rejects the rest
     assert(restrictor != GQL::PathMode::WALK || upper.has_value());
@@ -37,7 +41,7 @@ void Repetition::begin(Binding& binding)
 void Repetition::start_search()
 {
     pending = false;
-    visited.clear();
+    reached.clear();
     visited_paths.clear();
     queue = {};
     return_zero_length = lower == 0;
@@ -46,7 +50,7 @@ void Repetition::start_search()
     PathBinding start_list;
     start_list.elements.push_back({ parent_boundary, {} });
     queue.push_back({ start_list, 0 });
-    visited.insert({ parent_boundary, 0 });
+    reached[{ parent_boundary, 0 }] = 1;
     visited_paths.insert({ start_list, 0 });
 }
 
@@ -73,14 +77,19 @@ void Repetition::reset()
 
 std::unique_ptr<PathBinding> Repetition::add_iteration(const PathBinding& iteration)
 {
-    // Without a path mode (ANY and the other selectors) the search only goes on from an element the
-    // first time it is reached. Below the lower bound the number of iterations counts too: a path
-    // that is too short does not rule out a longer one.
+    // Without a path mode (ANY and the other selectors) the search only goes on from the first paths
+    // that reach an element: the first, or as many as SHORTEST k or ANY k keep of a pair (kept).
+    // Below the lower bound the number of iterations counts too: a path that is too short does not
+    // rule out a longer one.
     // A path mode goes on from each path instead, the first time it is reached, if it keeps to it:
     // WALK from every walk.
     const uint64_t repetitions = cur_repetitions + 1;
-    if (!restricted && !visited.insert({ iteration.end_element(), std::min(repetitions, lower) }).second) {
-        return nullptr;
+    if (!restricted) {
+        auto& paths = reached[{ iteration.end_element(), std::min(repetitions, lower) }];
+        if (paths == kept) {
+            return nullptr;
+        }
+        paths++;
     }
 
     auto path = cur_list.clone();
@@ -183,6 +192,10 @@ void Repetition::print(std::ostream& os, int indent, bool stats)
                      : restrictor == GQL::PathMode::ACYCLIC ? ", acyclic"
                      : restrictor == GQL::PathMode::SIMPLE  ? ", simple"
                                                             : "";
-    os << name << (once ? ", once" : "") << ")\n";
+    os << name << (once ? ", once" : "");
+    if (!restricted && kept != 1) {
+        os << ", kept: " << kept;
+    }
+    os << ")\n";
     child_iter->print(os, indent + 2, stats);
 }
