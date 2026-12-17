@@ -75,13 +75,19 @@ SPARQL::ServiceUrl resolve_redirect_url(const SPARQL::ServiceUrl& current, const
     return next;
 }
 
+inline bool is_interrupted()
+{
+    return __atomic_load_n(&get_query_ctx().thread_info.interruption_requested, __ATOMIC_RELAXED);
+}
+
 template<typename CancelFn>
 void run_interruptible(boost::asio::io_context& ctx, const bool& done, CancelFn&& cancel_fn)
 {
     while (!done) {
-        if (get_query_ctx().thread_info.interruption_requested) {
+        if (is_interrupted()) {
             cancel_fn();
-            ctx.run();
+            ctx.run_for(std::chrono::milliseconds(50));
+            ctx.stop();
             throw InterruptedException();
         }
         ctx.run_for(std::chrono::milliseconds(100));
@@ -317,9 +323,10 @@ int SPARQL::send_service_request(
                     throw beast::system_error(op_ec);
                 }
 
-                beast::error_code shutdown_ec;
-                stream->shutdown(shutdown_ec);
-                stream->next_layer().close(shutdown_ec);
+                // Request uses Connection: close and full HTTP response is already read;
+                // close TCP directly instead of blocking on a TLS close_notify handshake.
+                beast::error_code close_ec;
+                stream->next_layer().close(close_ec);
             } else {
                 beast::tcp_stream stream(ctx);
                 auto close_tcp_socket = [&]() {
@@ -408,7 +415,7 @@ int SPARQL::send_service_request(
                 }
             }
 
-            response = msg.body();
+            response = std::move(parser.get().body());
             return status_code;
         }
 

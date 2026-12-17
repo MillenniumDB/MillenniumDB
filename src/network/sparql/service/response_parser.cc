@@ -1,16 +1,310 @@
 #include "response_parser.h"
 
+#include <algorithm>
+#include <istream>
+#include <streambuf>
 #include <string>
 
-#include <boost/property_tree/json_parser.hpp>
 #include <boost/property_tree/xml_parser.hpp>
 
 #include "graph_models/rdf_model/conversions.h"
 #include "network/sparql/service/request.h"
+#include "query/exceptions.h"
 #include "query/executor/query_executor/sparql/ttl_writer.h"
 #include "query/query_context.h"
 
 using namespace std;
+
+namespace {
+
+constexpr const char* JSON_FORMAT_ERR = "Wrong Content-Type header or response format is inconsistent with "
+                                        "W3C JSON specification";
+
+inline bool is_interrupted()
+{
+    return __atomic_load_n(&get_query_ctx().thread_info.interruption_requested, __ATOMIC_RELAXED);
+}
+
+inline void check_interrupted()
+{
+    if (is_interrupted()) {
+        throw InterruptedException();
+    }
+}
+
+class InterruptibleStringBuf : public std::streambuf {
+public:
+    explicit InterruptibleStringBuf(const std::string& data) :
+        data(data),
+        offset(0)
+    { }
+
+protected:
+    int_type underflow() override
+    {
+        check_interrupted();
+        if (offset >= data.size()) {
+            return traits_type::eof();
+        }
+        constexpr size_t CHUNK_SIZE = 4096;
+        const size_t len = std::min(CHUNK_SIZE, data.size() - offset);
+        char* begin = const_cast<char*>(data.data() + offset);
+        setg(begin, begin, begin + len);
+        offset += len;
+        return traits_type::to_int_type(*gptr());
+    }
+
+private:
+    const std::string& data;
+    size_t offset;
+};
+
+void json_skip_ws(const std::string& s, size_t& pos)
+{
+    while (pos < s.size()) {
+        char c = s[pos];
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+            ++pos;
+        } else {
+            break;
+        }
+    }
+}
+
+uint32_t json_parse_hex4(const std::string& s, size_t& pos)
+{
+    if (pos + 4 > s.size()) {
+        throw runtime_error(JSON_FORMAT_ERR);
+    }
+    uint32_t val = 0;
+    for (int i = 0; i < 4; ++i) {
+        char c = s[pos++];
+        val <<= 4;
+        if (c >= '0' && c <= '9') {
+            val |= static_cast<uint32_t>(c - '0');
+        } else if (c >= 'a' && c <= 'f') {
+            val |= static_cast<uint32_t>(c - 'a' + 10);
+        } else if (c >= 'A' && c <= 'F') {
+            val |= static_cast<uint32_t>(c - 'A' + 10);
+        } else {
+            throw runtime_error(JSON_FORMAT_ERR);
+        }
+    }
+    return val;
+}
+
+void append_utf8(std::string& out, uint32_t cp)
+{
+    if (cp <= 0x7F) {
+        out.push_back(static_cast<char>(cp));
+    } else if (cp <= 0x7FF) {
+        out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else if (cp <= 0xFFFF) {
+        out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else {
+        out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    }
+}
+
+void json_parse_string(const std::string& s, size_t& pos, std::string& out)
+{
+    out.clear();
+    if (pos >= s.size() || s[pos] != '"') {
+        throw runtime_error(JSON_FORMAT_ERR);
+    }
+    ++pos;
+    while (pos < s.size()) {
+        unsigned char uc = static_cast<unsigned char>(s[pos++]);
+        if (uc == '"') {
+            return;
+        }
+        if (uc < 0x20) {
+            throw runtime_error(JSON_FORMAT_ERR);
+        }
+        if (uc != '\\') {
+            out.push_back(static_cast<char>(uc));
+            continue;
+        }
+        if (pos >= s.size()) {
+            throw runtime_error(JSON_FORMAT_ERR);
+        }
+        char esc = s[pos++];
+        switch (esc) {
+        case '"':
+            out.push_back('"');
+            break;
+        case '\\':
+            out.push_back('\\');
+            break;
+        case '/':
+            out.push_back('/');
+            break;
+        case 'b':
+            out.push_back('\b');
+            break;
+        case 'f':
+            out.push_back('\f');
+            break;
+        case 'n':
+            out.push_back('\n');
+            break;
+        case 'r':
+            out.push_back('\r');
+            break;
+        case 't':
+            out.push_back('\t');
+            break;
+        case 'u': {
+            uint32_t cp = json_parse_hex4(s, pos);
+            if (cp >= 0xD800 && cp <= 0xDBFF) {
+                if (pos + 2 <= s.size() && s[pos] == '\\' && s[pos + 1] == 'u') {
+                    pos += 2;
+                    uint32_t low = json_parse_hex4(s, pos);
+                    if (low < 0xDC00 || low > 0xDFFF) {
+                        throw runtime_error(JSON_FORMAT_ERR);
+                    }
+                    cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+                } else {
+                    throw runtime_error(JSON_FORMAT_ERR);
+                }
+            }
+            append_utf8(out, cp);
+            break;
+        }
+        default:
+            throw runtime_error(JSON_FORMAT_ERR);
+        }
+    }
+    throw runtime_error(JSON_FORMAT_ERR);
+}
+
+void json_skip_value(const std::string& s, size_t& pos, int depth = 0)
+{
+    if (depth > 256) {
+        throw runtime_error(JSON_FORMAT_ERR);
+    }
+    check_interrupted();
+    json_skip_ws(s, pos);
+    if (pos >= s.size()) {
+        throw runtime_error(JSON_FORMAT_ERR);
+    }
+    char c = s[pos];
+    if (c == '"') {
+        std::string ignored;
+        json_parse_string(s, pos, ignored);
+        return;
+    }
+    if (c == '{') {
+        ++pos;
+        json_skip_ws(s, pos);
+        if (pos < s.size() && s[pos] == '}') {
+            ++pos;
+            return;
+        }
+        std::string key;
+        while (true) {
+            check_interrupted();
+            json_skip_ws(s, pos);
+            json_parse_string(s, pos, key);
+            json_skip_ws(s, pos);
+            if (pos >= s.size() || s[pos] != ':') {
+                throw runtime_error(JSON_FORMAT_ERR);
+            }
+            ++pos;
+            json_skip_value(s, pos, depth + 1);
+            json_skip_ws(s, pos);
+            if (pos >= s.size()) {
+                throw runtime_error(JSON_FORMAT_ERR);
+            }
+            if (s[pos] == ',') {
+                ++pos;
+            } else if (s[pos] == '}') {
+                ++pos;
+                return;
+            } else {
+                throw runtime_error(JSON_FORMAT_ERR);
+            }
+        }
+    }
+    if (c == '[') {
+        ++pos;
+        json_skip_ws(s, pos);
+        if (pos < s.size() && s[pos] == ']') {
+            ++pos;
+            return;
+        }
+        while (true) {
+            check_interrupted();
+            json_skip_value(s, pos, depth + 1);
+            json_skip_ws(s, pos);
+            if (pos >= s.size()) {
+                throw runtime_error(JSON_FORMAT_ERR);
+            }
+            if (s[pos] == ',') {
+                ++pos;
+            } else if (s[pos] == ']') {
+                ++pos;
+                return;
+            } else {
+                throw runtime_error(JSON_FORMAT_ERR);
+            }
+        }
+    }
+    if (s.compare(pos, 4, "true") == 0) {
+        pos += 4;
+        return;
+    }
+    if (s.compare(pos, 5, "false") == 0) {
+        pos += 5;
+        return;
+    }
+    if (s.compare(pos, 4, "null") == 0) {
+        pos += 4;
+        return;
+    }
+    if (c == '-' || (c >= '0' && c <= '9')) {
+        if (s[pos] == '-') {
+            ++pos;
+        }
+        if (pos >= s.size() || s[pos] < '0' || s[pos] > '9') {
+            throw runtime_error(JSON_FORMAT_ERR);
+        }
+        while (pos < s.size() && s[pos] >= '0' && s[pos] <= '9') {
+            ++pos;
+        }
+        if (pos < s.size() && s[pos] == '.') {
+            ++pos;
+            if (pos >= s.size() || s[pos] < '0' || s[pos] > '9') {
+                throw runtime_error(JSON_FORMAT_ERR);
+            }
+            while (pos < s.size() && s[pos] >= '0' && s[pos] <= '9') {
+                ++pos;
+            }
+        }
+        if (pos < s.size() && (s[pos] == 'e' || s[pos] == 'E')) {
+            ++pos;
+            if (pos < s.size() && (s[pos] == '+' || s[pos] == '-')) {
+                ++pos;
+            }
+            if (pos >= s.size() || s[pos] < '0' || s[pos] > '9') {
+                throw runtime_error(JSON_FORMAT_ERR);
+            }
+            while (pos < s.size() && s[pos] >= '0' && s[pos] <= '9') {
+                ++pos;
+            }
+        }
+        return;
+    }
+    throw runtime_error(JSON_FORMAT_ERR);
+}
+
+} // namespace
 
 ResponseParser::ResponseParser(
     std::string&& query,
@@ -73,26 +367,20 @@ void ResponseParser::begin(Binding& parent_binding)
     auto start_parse = chrono::system_clock::now();
     switch (format) {
     case Format::json: {
-        boost::property_tree::ptree pt;
-        stringstream ss { response };
-        try {
-            boost::property_tree::read_json(ss, pt); // parse response
-            results = pt.get_child("results.bindings");
-        } catch (exception const& e) {
-            throw runtime_error(
-                "Wrong Content-Type header or response format is inconsistent with W3C JSON specification"
-            );
-        }
-        result = results.begin(); // store first result
+        this->response = std::move(response);
+        init_json_bindings();
         break;
     }
     case Format::xml: {
         boost::property_tree::ptree pt;
-        stringstream ss { response };
+        InterruptibleStringBuf buf(response);
+        std::istream is(&buf);
         try {
-            boost::property_tree::read_xml(ss, pt); // parse response
-            results = pt.get_child("sparql.results");
-        } catch (exception const& e) {
+            boost::property_tree::read_xml(is, pt); // parse response
+            results = std::move(pt.get_child("sparql.results"));
+        } catch (const InterruptedException&) {
+            throw;
+        } catch (exception const&) {
             throw runtime_error(
                 "Wrong Content-Type header or response format is inconsistent with W3C XML specification"
             );
@@ -101,11 +389,11 @@ void ResponseParser::begin(Binding& parent_binding)
         break;
     }
     case Format::tsv: {
-        this->response = response; // need to save the response
+        this->response = std::move(response); // need to save the response
         if (!header_automata()) {
             throw runtime_error("Wrong TSV response format, the variable name found is not a query variable");
         }
-        line_end = response.find('\n');
+        line_end = this->response.find('\n');
         break;
     }
     case Format::csv: {
@@ -148,7 +436,12 @@ bool ResponseParser::next()
 void ResponseParser::reset()
 {
     switch (format) {
-    case Format::json:
+    case Format::json: {
+        json_pos = json_bindings_start;
+        json_first_binding = true;
+        json_done = false;
+        break;
+    }
     case Format::xml: {
         result = results.begin();
         break;
@@ -212,41 +505,257 @@ void ResponseParser::parse_iri_and_body(SPARQL::ServiceUrl& url, string& body)
 }
 
 // Method to extract the next binding from a property tree built from JSON.
+// Locate the start of "results.bindings" array in a W3C SPARQL JSON response without building a DOM.
+void ResponseParser::init_json_bindings()
+{
+    json_pos = 0;
+    json_bindings_start = 0;
+    json_first_binding = true;
+    json_done = false;
+
+    // Skip optional UTF-8 BOM
+    if (response.size() >= 3 && static_cast<unsigned char>(response[0]) == 0xEF
+        && static_cast<unsigned char>(response[1]) == 0xBB && static_cast<unsigned char>(response[2]) == 0xBF)
+    {
+        json_pos = 3;
+    }
+
+    json_skip_ws(response, json_pos);
+    if (json_pos >= response.size() || response[json_pos] != '{') {
+        throw runtime_error(JSON_FORMAT_ERR);
+    }
+    ++json_pos;
+
+    json_skip_ws(response, json_pos);
+    if (json_pos < response.size() && response[json_pos] == '}') {
+        throw runtime_error(JSON_FORMAT_ERR);
+    }
+
+    string key;
+    while (true) {
+        check_interrupted();
+        json_skip_ws(response, json_pos);
+        json_parse_string(response, json_pos, key);
+        json_skip_ws(response, json_pos);
+        if (json_pos >= response.size() || response[json_pos] != ':') {
+            throw runtime_error(JSON_FORMAT_ERR);
+        }
+        ++json_pos;
+
+        if (key == "results") {
+            json_skip_ws(response, json_pos);
+            if (json_pos >= response.size() || response[json_pos] != '{') {
+                throw runtime_error(JSON_FORMAT_ERR);
+            }
+            ++json_pos;
+            json_skip_ws(response, json_pos);
+            if (json_pos < response.size() && response[json_pos] == '}') {
+                throw runtime_error(JSON_FORMAT_ERR);
+            }
+
+            string inner_key;
+            while (true) {
+                check_interrupted();
+                json_skip_ws(response, json_pos);
+                json_parse_string(response, json_pos, inner_key);
+                json_skip_ws(response, json_pos);
+                if (json_pos >= response.size() || response[json_pos] != ':') {
+                    throw runtime_error(JSON_FORMAT_ERR);
+                }
+                ++json_pos;
+
+                if (inner_key == "bindings") {
+                    json_skip_ws(response, json_pos);
+                    if (json_pos >= response.size() || response[json_pos] != '[') {
+                        throw runtime_error(JSON_FORMAT_ERR);
+                    }
+                    ++json_pos;
+                    json_bindings_start = json_pos;
+                    return;
+                }
+
+                json_skip_value(response, json_pos);
+                json_skip_ws(response, json_pos);
+                if (json_pos >= response.size()) {
+                    throw runtime_error(JSON_FORMAT_ERR);
+                }
+                if (response[json_pos] == ',') {
+                    ++json_pos;
+                } else {
+                    throw runtime_error(JSON_FORMAT_ERR);
+                }
+            }
+        }
+
+        json_skip_value(response, json_pos);
+        json_skip_ws(response, json_pos);
+        if (json_pos >= response.size()) {
+            throw runtime_error(JSON_FORMAT_ERR);
+        }
+        if (response[json_pos] == ',') {
+            ++json_pos;
+        } else {
+            throw runtime_error(JSON_FORMAT_ERR);
+        }
+    }
+}
+
+// Incrementally extract the next binding directly from the JSON response buffer.
 // Returns true if there was a next binding and false otherwise.
-// The method will throw an error if the response structure does not follow the W3 JSON specification.
+// The method will throw an error if the response structure does not follow the W3C JSON specification.
 bool ResponseParser::extract_object_json()
 {
-    if (result == results.end())
+    if (json_done) {
         return false;
-    for (const auto& [var_name, values] : result->second.get_child("")) {
-        bool found;
+    }
+
+    check_interrupted();
+    json_skip_ws(response, json_pos);
+    if (json_pos >= response.size()) {
+        throw runtime_error(JSON_FORMAT_ERR);
+    }
+    if (response[json_pos] == ']') {
+        ++json_pos;
+        json_done = true;
+        return false;
+    }
+
+    if (!json_first_binding) {
+        if (response[json_pos] != ',') {
+            throw runtime_error(JSON_FORMAT_ERR);
+        }
+        ++json_pos;
+        json_skip_ws(response, json_pos);
+    }
+
+    if (json_pos >= response.size() || response[json_pos] != '{') {
+        throw runtime_error(JSON_FORMAT_ERR);
+    }
+    ++json_pos;
+    json_first_binding = false;
+
+    json_skip_ws(response, json_pos);
+    if (json_pos < response.size() && response[json_pos] == '}') {
+        ++json_pos;
+        return true;
+    }
+
+    string var_name;
+    string field_key;
+    string attr_type;
+    string attr_value;
+    string attr_lang;
+    string attr_datatype;
+
+    while (true) {
+        check_interrupted();
+        json_skip_ws(response, json_pos);
+        json_parse_string(response, json_pos, var_name);
+        json_skip_ws(response, json_pos);
+        if (json_pos >= response.size() || response[json_pos] != ':') {
+            throw runtime_error(JSON_FORMAT_ERR);
+        }
+        ++json_pos;
+
+        bool found = false;
         auto var_id = get_query_ctx().get_var(var_name, &found);
-        if (found && scope_vars.find(var_id) != scope_vars.end()) {
-            // process var info and its specific type
-            string attr_type = values.get<string>("type");
-            string attr_value = values.get<string>("value");
-            string extra_data = "";
+        if (!found || scope_vars.find(var_id) == scope_vars.end()) {
+            json_skip_value(response, json_pos);
+        } else {
+            json_skip_ws(response, json_pos);
+            if (json_pos >= response.size() || response[json_pos] != '{') {
+                throw runtime_error(JSON_FORMAT_ERR);
+            }
+            ++json_pos;
+
+            bool has_type = false;
+            bool has_value = false;
+            bool has_lang = false;
+            bool has_datatype = false;
+            attr_type.clear();
+            attr_value.clear();
+            attr_lang.clear();
+            attr_datatype.clear();
+
+            json_skip_ws(response, json_pos);
+            if (json_pos >= response.size() || response[json_pos] == '}') {
+                throw runtime_error(JSON_FORMAT_ERR);
+            }
+
+            while (true) {
+                json_skip_ws(response, json_pos);
+                json_parse_string(response, json_pos, field_key);
+                json_skip_ws(response, json_pos);
+                if (json_pos >= response.size() || response[json_pos] != ':') {
+                    throw runtime_error(JSON_FORMAT_ERR);
+                }
+                ++json_pos;
+                json_skip_ws(response, json_pos);
+
+                if (field_key == "type") {
+                    json_parse_string(response, json_pos, attr_type);
+                    has_type = true;
+                } else if (field_key == "value") {
+                    json_parse_string(response, json_pos, attr_value);
+                    has_value = true;
+                } else if (field_key == "xml:lang") {
+                    json_parse_string(response, json_pos, attr_lang);
+                    has_lang = true;
+                } else if (field_key == "datatype") {
+                    json_parse_string(response, json_pos, attr_datatype);
+                    has_datatype = true;
+                } else {
+                    json_skip_value(response, json_pos);
+                }
+
+                json_skip_ws(response, json_pos);
+                if (json_pos >= response.size()) {
+                    throw runtime_error(JSON_FORMAT_ERR);
+                }
+                if (response[json_pos] == ',') {
+                    ++json_pos;
+                } else if (response[json_pos] == '}') {
+                    ++json_pos;
+                    break;
+                } else {
+                    throw runtime_error(JSON_FORMAT_ERR);
+                }
+            }
+
+            if (!has_type || !has_value) {
+                throw runtime_error(JSON_FORMAT_ERR);
+            }
+
+            string extra_data;
             if (attr_type == "literal" || attr_type == "typed-literal") {
-                if (values.count(
-                        "xml:lang"
-                    )) { // check xml:lang first (RDF 1.1 also sends rdf:langString datatype)
-                    extra_data = values.get<string>("xml:lang");
+                if (has_lang) { // check xml:lang first (RDF 1.1 also sends rdf:langString datatype)
+                    extra_data = attr_lang;
                     attr_type = "lang";
-                } else if (values.count("datatype")) { // checks if there is a datatype child
-                    extra_data = values.get<string>("datatype");
+                } else if (has_datatype) {
+                    extra_data = attr_datatype;
                     attr_type = "datatype";
                 } else {
                     attr_type = "literal";
                 }
             }
-            // set ObjectId in respective var of binding
-            ObjectId object_id;
-            object_id = get_object_id(attr_type, attr_value, extra_data);
-            parent_binding->add(var_id, object_id); // update parent binding
+
+            ObjectId object_id = get_object_id(attr_type, attr_value, extra_data);
+            parent_binding->add(var_id, object_id);
+        }
+
+        json_skip_ws(response, json_pos);
+        if (json_pos >= response.size()) {
+            throw runtime_error(JSON_FORMAT_ERR);
+        }
+        if (response[json_pos] == ',') {
+            ++json_pos;
+        } else if (response[json_pos] == '}') {
+            ++json_pos;
+            return true;
+        } else {
+            throw runtime_error(JSON_FORMAT_ERR);
         }
     }
-    ++result;
-    return true;
 }
 
 // Method to extract the next binding from a property tree built from XML.
@@ -365,6 +874,9 @@ bool ResponseParser::response_automata()
     size_t pos;
 
     for (pos = line_end + 1; pos < response.length(); pos++) {
+        if ((pos & 0xFFF) == 0) {
+            check_interrupted();
+        }
         c = response.at(pos);
 
         // Token parsing finished

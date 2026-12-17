@@ -1,11 +1,12 @@
 #pragma once
 
 #include <chrono>
+#include <csignal>
 #include <mutex>
 #include <vector>
 
-#include <boost/asio/ssl.hpp>
 #include <boost/asio.hpp>
+#include <boost/asio/ssl.hpp>
 
 #include "network/server/protocol.h"
 #include "query/query_context.h"
@@ -28,7 +29,7 @@ struct LoginInfo {
 
 class Server {
 public:
-    static inline bool shutdown_server = false;
+    static inline volatile sig_atomic_t shutdown_server = 0;
 
     // Prevent concurrent updates
     static inline std::mutex update_execution_mutex;
@@ -44,11 +45,12 @@ public:
     // Used to prevent synchronization problems between tht timeout thread and the worker thread
     std::mutex thread_info_vec_mutex;
 
-    void run(unsigned short       port,
-             unsigned short       browser_port,
-             bool                 launch_browser,
-             int                  num_threads,
-             std::chrono::seconds timeout);
+    void
+        run(unsigned short port,
+            unsigned short browser_port,
+            bool launch_browser,
+            int num_threads,
+            std::chrono::seconds timeout);
 
     static void signal_shutdown_server(int signal);
 
@@ -66,7 +68,8 @@ public:
 
     void enable_ssl(const std::string& cert_file, const std::string& key_file);
 
-    bool has_admin_user() const {
+    bool has_admin_user() const
+    {
         return !users.empty();
     }
 

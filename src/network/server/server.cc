@@ -199,13 +199,11 @@ void MDBServer::Server::browser_session(tcp::socket&& socket)
                 write(stream, not_found(req.target()), ec);
                 return;
             }
-            std::string content((std::istreambuf_iterator<char>(env_file)),
-                                std::istreambuf_iterator<char>());
+            std::string content((std::istreambuf_iterator<char>(env_file)), std::istreambuf_iterator<char>());
 
             const std::string default_url = "http://localhost:"
-                + std::to_string(MDBServer::Protocol::DEFAULT_PORT);
-            const std::string actual_url = "http://localhost:"
-                + std::to_string(Server::mdb_port);
+                                          + std::to_string(MDBServer::Protocol::DEFAULT_PORT);
+            const std::string actual_url = "http://localhost:" + std::to_string(Server::mdb_port);
 
             std::string::size_type pos = 0;
             while ((pos = content.find(default_url, pos)) != std::string::npos) {
@@ -381,7 +379,7 @@ void Server::run(
 
 void Server::signal_shutdown_server(int)
 {
-    shutdown_server = true;
+    shutdown_server = 1;
 }
 
 void Server::execute_timeouts()

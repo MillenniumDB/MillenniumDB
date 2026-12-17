@@ -56,7 +56,8 @@ private:
     // Method to build the parts of future request
     void parse_iri_and_body(SPARQL::ServiceUrl& url, std::string& body);
 
-    // Methods to extract objects from property tree
+    // Methods to extract objects from JSON / XML
+    void init_json_bindings();
     bool extract_object_json();
     bool extract_object_xml();
 
@@ -79,12 +80,18 @@ private:
     std::string current_iri; // The current iri consumed
     std::unordered_map<std::string, std::unordered_map<std::string, uint64_t>> bnode_maps; // Iri bnode scope
 
-    // Variables used in json and xml formats
+    // Variables used in xml format
     boost::property_tree::ptree results;
     boost::property_tree::ptree::iterator result;
 
-    // Variables used in csv and tsv formats
-    size_t line_end;
+    // Variables used in json format (incremental cursor over response)
+    size_t json_pos = 0;
+    size_t json_bindings_start = 0;
+    bool json_first_binding = true;
+    bool json_done = true;
+
+    // Variables used in json, csv and tsv formats
+    size_t line_end = 0;
     std::string response;
     std::vector<std::string> header;
 };
