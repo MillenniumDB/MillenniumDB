@@ -41,6 +41,7 @@ WORKDIR /data
 RUN apk --no-cache add libstdc++ \
                        libgcc \
                        openssl \
+                       ca-certificates \
                        musl-locales \
                        libncursesw \
                        less \

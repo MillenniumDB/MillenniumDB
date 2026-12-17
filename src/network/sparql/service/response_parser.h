@@ -8,20 +8,29 @@
 #include <boost/property_tree/ptree.hpp>
 #include <boost/tokenizer.hpp>
 
-#include "query/executor/binding.h"
 #include "graph_models/object_id.h"
+#include "query/executor/binding.h"
 
 // The response format
-enum class Format {json, xml, tsv, csv};
+enum class Format {
+    json,
+    xml,
+    tsv,
+    csv
+};
+
+namespace SPARQL {
+struct ServiceUrl;
+}
 
 class ResponseParser {
 public:
     ResponseParser(
-        std::string&&                    query,
-        std::string&&                    prefixes,
+        std::string&& query,
+        std::string&& prefixes,
         std::variant<VarId, std::string> var_or_iri,
-        const std::set<VarId>&           scope_vars,
-        const std::set<VarId>&           fixed_vars
+        const std::set<VarId>& scope_vars,
+        const std::set<VarId>& fixed_vars
     );
 
     // Methods which implement the operator interface
@@ -45,7 +54,7 @@ public:
 
 private:
     // Method to build the parts of future request
-    bool parse_iri_and_body(std::string& host, std::string& target, std::string& body);
+    void parse_iri_and_body(SPARQL::ServiceUrl& url, std::string& body);
 
     // Methods to extract objects from property tree
     bool extract_object_json();
@@ -56,7 +65,11 @@ private:
     bool response_automata();
 
     // Methods to build object id
-    ObjectId get_object_id(const std::string& attr_type, const std::string& attr_value, const std::string& extra_data);
+    ObjectId get_object_id(
+        const std::string& attr_type,
+        const std::string& attr_value,
+        const std::string& extra_data
+    );
 
     uint64_t get_bnode_id(const std::string& value);
 

@@ -77,11 +77,12 @@ public:
 
         os << ")\n" << std::string(indent + 2, ' ');
 
+        const int line_indent = indent > 2 ? indent - 2 : 0;
         auto last_char_newline = false;
         for (auto& cha: query) {
             if (cha != '\r') os << cha;
             if (cha == '\n') {
-                os << std::string(indent - 2, ' ');
+                os << std::string(line_indent, ' ');
                 last_char_newline = true;
             } else {
                 last_char_newline = false;
