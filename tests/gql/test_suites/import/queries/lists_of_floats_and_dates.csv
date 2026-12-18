@@ -1,0 +1,6 @@
+key,xs
+"after_float","[1,2]"
+"floats","[1.5E0,2,-2.5E-1]"
+"invalid_date","[NULL,1]"
+"nested","[[1.5E0],[2,3.5E0],[]]"
+"typed","[Date(2024-01-02),Time(09:15:00),Datetime(2024-01-02T10:30:00Z),DatetimeStamp(2024-02-01T09:15:00+02:00)]"

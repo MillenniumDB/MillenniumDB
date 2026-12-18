@@ -1,0 +1,4 @@
+MATCH (n:F)
+WHERE n.xs IS NOT NULL
+RETURN n.key AS key, n.xs AS xs
+ORDER BY key

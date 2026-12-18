@@ -174,13 +174,18 @@ private:
     void add_list_value_false();
     void add_list_value_true();
     void add_list_value_integer();
+    void add_list_value_float();
     void add_list_value_string();
+    void add_list_value_datatype();
     void save_node_list();
     void save_edge_list();
 
     void finish_line();
 
     void print_error();
+
+    // a line that ends where it cannot end
+    void finish_wrong_line();
 
     uint64_t from_list(const std::string& str);
 

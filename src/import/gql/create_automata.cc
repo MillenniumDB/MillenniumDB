@@ -15,6 +15,16 @@ void OnDiskImport::create_automata()
         set_transition(s, Token::WHITESPACE, s, std::bind(&OnDiskImport::do_nothing, this));
     }
 
+    // a line that ends where it cannot end is wrong, and the next line is read as usual
+    for (int s = 0; s < State::TOTAL_STATES; s++) {
+        set_transition(
+            s,
+            Token::ENDLINE,
+            State::LINE_BEGIN,
+            std::bind(&OnDiskImport::finish_wrong_line, this)
+        );
+    }
+
     // wrong line stays wrong (without giving more errors) until endline
     for (int t = 0; t < Token::TOTAL_TOKENS; t++) {
         set_transition(State::WRONG_LINE, t, State::WRONG_LINE, std::bind(&OnDiskImport::do_nothing, this));
@@ -318,6 +328,20 @@ void OnDiskImport::create_automata()
     );
 
     set_transition(
+        State::EXPECT_NODE_LIST_ELEMENT,
+        Token::FLOAT,
+        State::EXPECT_NODE_LIST_ELEMENT,
+        std::bind(&OnDiskImport::add_list_value_float, this)
+    );
+
+    set_transition(
+        State::EXPECT_NODE_LIST_ELEMENT,
+        Token::TYPED_STRING,
+        State::EXPECT_NODE_LIST_ELEMENT,
+        std::bind(&OnDiskImport::add_list_value_datatype, this)
+    );
+
+    set_transition(
         State::EXPECT_EDGE_LIST_ELEMENT,
         Token::K_TRUE,
         State::EXPECT_EDGE_LIST_ELEMENT,
@@ -343,6 +367,20 @@ void OnDiskImport::create_automata()
         Token::INTEGER,
         State::EXPECT_EDGE_LIST_ELEMENT,
         std::bind(&OnDiskImport::add_list_value_integer, this)
+    );
+
+    set_transition(
+        State::EXPECT_EDGE_LIST_ELEMENT,
+        Token::FLOAT,
+        State::EXPECT_EDGE_LIST_ELEMENT,
+        std::bind(&OnDiskImport::add_list_value_float, this)
+    );
+
+    set_transition(
+        State::EXPECT_EDGE_LIST_ELEMENT,
+        Token::TYPED_STRING,
+        State::EXPECT_EDGE_LIST_ELEMENT,
+        std::bind(&OnDiskImport::add_list_value_datatype, this)
     );
 
     set_transition(
