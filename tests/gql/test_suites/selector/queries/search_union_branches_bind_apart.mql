@@ -1,0 +1,2 @@
+MATCH ANY SHORTEST (a {name:"s"}) ( -[x:A]-> | -[y:B]-> )+ (b {name:"z"})
+RETURN x, y
