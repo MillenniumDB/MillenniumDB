@@ -1,0 +1,2 @@
+MATCH ANY SHORTEST (a {name:"s"}) ( -[:B]->(c) | -[:A]->(c) ) (-[]->)* (b {name:"e"})
+RETURN c.name, b.name

@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <memory>
 #include <ostream>
-#include <utility>
 #include <vector>
 
 #include "path_binding_iter.h"
@@ -11,7 +10,8 @@
 namespace GQL {
 
 // What PatternSearch searches: positions, and transitions between them that may run a step and may
-// enter, iterate or leave a loop. A step is run with set_left_boundary and next.
+// enter, iterate or leave a loop. A step is run with set_left_boundary and next. The planner builds
+// it from the logical pattern (see PatternShape) and plans its steps
 struct PatternAutomaton {
     struct Loop {
         uint64_t lower;
@@ -33,13 +33,6 @@ struct PatternAutomaton {
     std::vector<int32_t> loop_at; // the loop a position is the head of, or -1
     uint32_t first_position = 0;
     uint32_t last_position = 0;
-
-    // Takes the planner's iterator tree of a path pattern apart, and returns its source, the
-    // leftmost fragment, with the automaton of the rest. ExtendRight is a sequence, UnionPath a
-    // choice, a Repetition a loop, and any other iterator is a step. The body of a loop is one
-    // step: a quantifier inside another is still run by its own iterators.
-    static std::pair<std::unique_ptr<PathBindingIter>, PatternAutomaton>
-        from_tree(std::unique_ptr<PathBindingIter> tree);
 
     uint32_t new_position();
 

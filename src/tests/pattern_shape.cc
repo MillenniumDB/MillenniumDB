@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "query/exceptions.h"
 #include "query/optimizer/property_graph_model/pattern_shape.h"
 #include "query/parser/expr/gql/expr_var.h"
 #include "query/parser/op/gql/graph_pattern/op_basic_graph_pattern.h"
@@ -17,9 +18,8 @@
 #include "query/parser/op/gql/graph_pattern/op_where.h"
 #include "query/query_context.h"
 
-// The shapes of path patterns that PatternSearch searches. Each pattern is built as the rewriter
-// leaves the query in its comment, and its positions and transitions are those that
-// PatternAutomaton::from_tree takes from the planner's iterators for that query
+// The shapes of path patterns that PatternSearch searches, whose steps the planner plans as its
+// visits of the pattern do. Each pattern is built as the rewriter leaves the query in its comment
 
 using namespace GQL;
 
@@ -155,25 +155,18 @@ bool where_first()
     );
 }
 
-// A quantifier first, as visit(OpRepetition) plans it: the rewriter puts a node before it in
-// every query, so only a pattern built by hand reaches this
+// A quantifier first: the rewriter puts a node before it in every query, so only a pattern built by
+// hand reaches this, and the shape refuses it
 bool quantifier_first()
 {
-    return differs(
-        "quantifier first",
-        sequence(loop(parenthesized("x", "e", "y"), 1, 2), node("b")),
-        false,
-        "PatternShape(source: a new node)\n"
-        "  PatternAutomaton(positions: 6, first: 0, last: 5)\n"
-        "    loop 0: {1,2}\n"
-        "    0: -> 1\n"
-        "    1: -> 2 enters 0\n"
-        "    2: -> 2 step 0 iterates 0, -> 3 exits 0\n"
-        "    3: -> 4\n"
-        "    4: -> 5 step 1\n"
-        "  step 0: linear pattern ?x ?e ?y\n"
-        "  step 1: linear pattern ?b\n"
-    );
+    OpGraphPattern pattern(sequence(loop(parenthesized("x", "e", "y"), 1, 2), node("b")), PathMode());
+    try {
+        PatternShape::of(pattern, false);
+    } catch (const LogicException&) {
+        return false;
+    }
+    std::cerr << "quantifier first: no LogicException\n";
+    return true;
 }
 
 // MATCH ANY (a) ( -[e]->(c) | -[f]->(c) ) ( -[g]-> | -[h]-> )+ (b): a union, and a loop whose body
