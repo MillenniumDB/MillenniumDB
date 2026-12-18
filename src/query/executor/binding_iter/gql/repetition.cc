@@ -21,7 +21,8 @@ Repetition::Repetition(
     restrictor(restrictor),
     restricted(restrictor != GQL::PathMode::DEFAULT),
     once(restricted && once),
-    kept(kept)
+    kept(kept),
+    distinct(!restricted && kept > 1 && !once)
 {
     // every walk is only asked for under an upper bound: CheckUnboundedRepetition rejects the rest
     assert(restrictor != GQL::PathMode::WALK || upper.has_value());
@@ -43,6 +44,7 @@ void Repetition::start_search()
     pending = false;
     reached.clear();
     visited_paths.clear();
+    iterations_from_path.clear();
     queue = {};
     return_zero_length = lower == 0;
 
@@ -87,6 +89,12 @@ std::unique_ptr<PathBinding> Repetition::add_iteration(const PathBinding& iterat
     if (!restricted) {
         auto& paths = reached[{ iteration.end_element(), std::min(repetitions, lower) }];
         if (paths == kept) {
+            return nullptr;
+        }
+        // Each iteration adds as many edges (PatternRoute::by_element), so the two ways in which
+        // the body can match one path are two ways of matching one iteration from one path: the
+        // path is one of the k that go on from the element, not two
+        if (distinct && !iterations_from_path.insert(iteration.without_internal_vars()).second) {
             return nullptr;
         }
         paths++;
@@ -156,6 +164,7 @@ std::unique_ptr<PathBinding> Repetition::next()
         } else {
             queue.pop_front();
         }
+        iterations_from_path.clear();
 
         child_iter->set_left_boundary(cur_list.end_element());
 
@@ -194,7 +203,7 @@ void Repetition::print(std::ostream& os, int indent, bool stats)
                                                             : "";
     os << name << (once ? ", once" : "");
     if (!restricted && kept != 1) {
-        os << ", kept: " << kept;
+        os << ", kept: " << kept << (distinct ? ", distinct" : "");
     }
     os << ")\n";
     child_iter->print(os, indent + 2, stats);

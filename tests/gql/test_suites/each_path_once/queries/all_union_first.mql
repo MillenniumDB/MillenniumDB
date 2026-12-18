@@ -1,0 +1,2 @@
+MATCH p = ((a)-[:B]->(b) | (a)-[:A]->(b))
+RETURN p

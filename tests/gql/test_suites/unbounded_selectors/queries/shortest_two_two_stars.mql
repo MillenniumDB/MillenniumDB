@@ -1,0 +1,2 @@
+MATCH p = SHORTEST 2 (a {name:"q0"}) (-[]->)* (-[]->)* (b {name:"q2"})
+RETURN p
