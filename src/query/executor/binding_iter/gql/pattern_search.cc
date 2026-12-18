@@ -127,8 +127,10 @@ private:
     }
 };
 
-// A node with fewer candidates than this is cheap to read for each edge into it
-constexpr size_t RANGE_MIN = 32;
+// A node with fewer candidates than this is read again for each edge into it. Reading a node once
+// and sorting it pays from four candidates on; below, it saves little and keeps the candidates in
+// memory for the rest of the search
+constexpr size_t RANGE_MIN = 4;
 
 // what a variable of a range step belongs to
 enum Side {
