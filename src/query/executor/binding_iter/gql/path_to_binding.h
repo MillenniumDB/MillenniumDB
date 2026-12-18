@@ -1,7 +1,9 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <set>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -11,12 +13,20 @@
 
 class PathToBinding : public BindingIter {
 public:
+    // distinct: return a path that the pattern matches in two ways once, as GPML does (Deutsch et
+    // al., "Graph Pattern Matching in GQL and SQL/PGQ", section 6.5). The two rows would bind every
+    // variable of the pattern alike, but for those of its anonymous elements
+    // by_start: whether a path and its copies come in one run of the paths of their start, as they
+    // do unless the pattern starts with a union (OpGraphPattern::starts_with_union). The paths
+    // returned are then only kept until the start changes
     PathToBinding(
         std::unique_ptr<PathBindingIter> iter,
         std::map<VarId, GQL::VarType> types,
         std::shared_ptr<const std::set<VarId>> read_vars,
         std::optional<VarId> path_var = std::nullopt,
-        GQL::PathMode::Restrictor restrictor = GQL::PathMode::DEFAULT
+        GQL::PathMode::Restrictor restrictor = GQL::PathMode::DEFAULT,
+        bool distinct = false,
+        bool by_start = false
     );
 
     void _begin(Binding& parent_binding) override;
@@ -63,6 +73,12 @@ private:
     // TRAIL, ACYCLIC or SIMPLE: a path that breaks it is not a match
     const GQL::PathMode::Restrictor restrictor;
 
+    const bool distinct;
+    const bool by_start;
+    // when distinct, the paths returned, since the start changed if by start, as reduced keys
+    std::unordered_set<std::vector<uint64_t>, ReducedKeyHash> returned;
+    std::optional<PathElement> returned_start;
+
     // Elements replaced by group lists in the binding; put back before the child is asked again
     std::vector<std::pair<VarId, ObjectId>> overwritten_values;
 
@@ -74,4 +90,8 @@ private:
     std::unique_ptr<PathBinding> current_path;
 
     void restore_overwritten_values();
+
+    void clear_returned();
+    // whether this path was returned already, matched in another way
+    bool returned_before(const PathBinding& path);
 };

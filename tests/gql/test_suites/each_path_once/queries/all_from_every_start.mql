@@ -1,0 +1,2 @@
+MATCH (a) (-[]->){1,2} (-[]->){1,2} (b)
+RETURN count(*) AS n

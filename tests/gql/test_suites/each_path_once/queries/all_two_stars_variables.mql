@@ -1,0 +1,2 @@
+MATCH (a {name:"n0"}) (-[e]->){1,2} (-[f]->){1,2} (b {name:"n3"})
+RETURN e, f

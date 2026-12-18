@@ -1,0 +1,11 @@
+N0 :N name:"n0"
+N1 :N name:"n1"
+N2 :N name:"n2"
+N3 :N name:"n3"
+N4 :N name:"n4"
+N0->N1 :A
+N1->N2 :A
+N2->N3 :A
+N3->N0 :A
+N1->N4 :A :B
+N4->N2 :B

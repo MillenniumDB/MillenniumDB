@@ -9,13 +9,17 @@ PathToBinding::PathToBinding(
     std::map<VarId, GQL::VarType> types,
     std::shared_ptr<const std::set<VarId>> read_vars,
     std::optional<VarId> path_var,
-    GQL::PathMode::Restrictor restrictor
+    GQL::PathMode::Restrictor restrictor,
+    bool distinct,
+    bool by_start
 ) :
     child_iter(std::move(iter)),
     path_var(path_var),
     types(types),
     read_vars(std::move(read_vars)),
-    restrictor(restrictor)
+    restrictor(restrictor),
+    distinct(distinct),
+    by_start(by_start)
 { }
 
 void PathToBinding::_begin(Binding& parent_binding)
@@ -31,13 +35,38 @@ void PathToBinding::_begin(Binding& parent_binding)
             built_lists.insert(var);
         }
     }
+    clear_returned();
     child_iter->begin(parent_binding);
 }
 
 void PathToBinding::_reset()
 {
     restore_overwritten_values();
+    clear_returned();
     child_iter->reset();
+}
+
+void PathToBinding::clear_returned()
+{
+    // erased rather than cleared, which would take the time of all the buckets that the largest
+    // start needed
+    returned.erase(returned.begin(), returned.end());
+    returned_start.reset();
+}
+
+bool PathToBinding::returned_before(const PathBinding& path)
+{
+    if (!distinct) {
+        return false;
+    }
+    // a copy starts where the path does
+    if (by_start && !path.elements.empty()
+        && !(returned_start && *returned_start == path.elements.front().element))
+    {
+        clear_returned();
+        returned_start = path.elements.front().element;
+    }
+    return !returned.insert(path.reduced_key()).second;
 }
 
 void PathToBinding::restore_overwritten_values()
@@ -53,7 +82,7 @@ bool PathToBinding::_next()
     restore_overwritten_values();
 
     current_path = child_iter->next();
-    while (current_path != nullptr && current_path->breaks(restrictor)) {
+    while (current_path != nullptr && (current_path->breaks(restrictor) || returned_before(*current_path))) {
         current_path = child_iter->next();
     }
     if (current_path == nullptr) {
@@ -122,11 +151,11 @@ void PathToBinding::print(std::ostream& os, int indent, bool stats) const
 {
     os << std::string(indent, ' ');
 
+    os << "PathToBinding(";
     if (path_var.has_value()) {
-        os << "PathToBinding(" << *path_var << ")\n";
-    } else {
-        os << "PathToBinding()\n";
+        os << *path_var << (distinct ? ", " : "");
     }
+    os << (distinct ? "distinct" : "") << (distinct && by_start ? ", by start" : "") << ")\n";
 
     child_iter->print(os, indent + 2, stats);
 }

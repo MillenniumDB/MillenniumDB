@@ -57,7 +57,7 @@ PathsPerPair::PathsPerPair(
     selection(selection),
     start_by_start(start_by_start),
     // with one path for each pair, any copy will do
-    distinct(distinct && selection.paths > 1 && selection.paths != ALL_ROWS)
+    distinct(distinct && selection.paths > 1)
 { }
 
 void PathsPerPair::_begin(Binding& _parent_binding)
@@ -80,6 +80,7 @@ void PathsPerPair::clear()
     erase_all(returned_paths);
     erase_all(rows_of);
     kept.clear();
+    erase_all(kept_paths);
     next_pair = 0;
     next_group = 0;
     next_row = 0;
@@ -95,7 +96,7 @@ PathsPerPair::Row PathsPerPair::current_row() const
         row.values.push_back((*parent_binding)[VarId(i)]);
     }
     if (distinct) {
-        row.path = paths.path().without_internal_vars();
+        row.path = paths.path().reduced_key();
     }
     return row;
 }
@@ -112,6 +113,10 @@ bool PathsPerPair::wanted(const Kept& of_pair, uint64_t edges) const
 
 void PathsPerPair::keep(Row&& row)
 {
+    // a copy of a path that was kept: the path counts once
+    if (distinct && !kept_paths.insert(std::move(row.path)).second) {
+        return;
+    }
     auto [it, inserted] = rows_of.try_emplace(pair_of(row.ends), kept.size());
     if (inserted) {
         kept.emplace_back();
@@ -123,14 +128,6 @@ void PathsPerPair::keep(Row&& row)
     auto group = groups.begin() + of_pair.shorter(edges);
     if (group == groups.end() || group->edges != edges) {
         group = groups.insert(group, Group { edges, {} });
-    } else if (distinct) {
-        // a copy of a path would have as many edges: it is in this group, if it is kept
-        const auto same = [&](const Row& kept_row) {
-            return kept_row.path == row.path;
-        };
-        if (std::any_of(group->rows.begin(), group->rows.end(), same)) {
-            return;
-        }
     }
     group->rows.push_back(std::move(row));
     of_pair.rows++;
@@ -155,6 +152,7 @@ bool PathsPerPair::load()
     static const Kept none;
     erase_all(rows_of);
     kept.clear();
+    erase_all(kept_paths);
     next_pair = 0;
     next_group = 0;
     next_row = 0;

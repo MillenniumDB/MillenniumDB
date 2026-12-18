@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -34,8 +35,9 @@ namespace GQL {
 // GPML deduplicates the paths that a pattern matches before a selector counts them (Deutsch et
 // al., "Graph Pattern Matching in GQL and SQL/PGQ", sections 4.5 and 6.5): one path matched in two
 // ways, through two branches of a union or with its edges shared out differently between two
-// quantifiers, is one of the k paths of SHORTEST k and ANY k. Two such rows bind every variable
-// of the pattern alike, but for those of its anonymous elements (distinct)
+// quantifiers, is one of the k paths of SHORTEST k and ANY k, and one row of ALL SHORTEST and
+// SHORTEST k GROUP. Two such rows bind every variable of the pattern alike, but for those of its
+// anonymous elements (distinct)
 class PathsPerPair : public BindingIter {
 public:
     // What a selector keeps of the rows of a pair: at most paths rows, of those whose number of
@@ -79,11 +81,11 @@ private:
     };
 
     // a row as it left the child: every variable, as the conditions fetched properties into it.
-    // When distinct, its path too, without the variables of anonymous elements
+    // When distinct, the reduced key of its path too, until it is kept
     struct Row {
         PathToBinding::Ends ends;
         std::vector<ObjectId> values;
-        PathBinding path;
+        std::vector<uint64_t> path;
     };
 
     std::unique_ptr<BindingIter> child;
@@ -91,7 +93,8 @@ private:
     const Selection selection;
     const bool start_by_start;
     // whether a row can hold a path that another row of its pair holds: the pattern matches one
-    // path in two ways (OpGraphPattern::may_repeat_paths), under SHORTEST k or ANY k
+    // path in two ways (OpGraphPattern::may_repeat_paths), under a selector that keeps more than
+    // one path of a pair
     const bool distinct;
     Binding* parent_binding;
 
@@ -124,6 +127,9 @@ private:
     // For each pair, in the order the pairs came, the rows to return
     std::unordered_map<Pair, size_t, PairHash> rows_of;
     std::vector<Kept> kept;
+    // and when distinct, the paths of the rows kept so far. A copy of a path that was kept and went
+    // is not wanted either: it has as many edges, which are no longer among the fewest
+    std::unordered_set<std::vector<uint64_t>, ReducedKeyHash> kept_paths;
     size_t next_pair = 0;
     size_t next_group = 0;
     size_t next_row = 0;

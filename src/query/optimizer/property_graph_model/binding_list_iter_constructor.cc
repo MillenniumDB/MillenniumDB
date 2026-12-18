@@ -800,11 +800,13 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
             bound_vars.insert(*op_graph_pattern.path_var_id);
         }
 
-        // SHORTEST k and ANY k count a path that the pattern matches in two ways once
-        const bool distinct = mode.k_paths_per_pair() && op_graph_pattern.may_repeat_paths();
+        // A path that the pattern matches in two ways is one path: the selectors count it once, and
+        // so does the listing that they do not choose from
+        const bool distinct = op_graph_pattern.may_repeat_paths();
         const bool search = pattern_route.search;
         one_per_pair_selector = false;
         const bool start_by_start = path_start.one_node;
+        const bool copies_by_start = !op_graph_pattern.starts_with_union();
         if (search) {
             auto [source, automaton] = PatternAutomaton::from_tree(std::move(tmp_path));
             // the nodes that can end a match: the last node if it is bound before the pattern, or
@@ -831,7 +833,9 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
             op_graph_pattern.get_var_types(),
             read_vars,
             op_graph_pattern.path_var_id,
-            restrictor
+            restrictor,
+            distinct && !per_pair,
+            copies_by_start
         );
         const PathToBinding* paths = path_to_binding.get();
         tmp_iter = std::move(path_to_binding);

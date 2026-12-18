@@ -1,0 +1,2 @@
+MATCH p = (a {name:"n0"}) ( (-[g:A]->){0,1} -[]-> | -[:A]-> ) (b)
+RETURN p
