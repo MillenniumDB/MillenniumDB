@@ -20,12 +20,6 @@ public:
 
     void print(std::ostream& os, int indent, bool stats) override;
 
-    // hands its branches over to PatternAutomaton: PatternSearch runs them itself
-    std::vector<std::unique_ptr<PathBindingIter>> release()
-    {
-        return std::move(iters);
-    }
-
 private:
     // the union has no boundary while it is the first thing in its path
     std::optional<PathElement> parent_boundary;

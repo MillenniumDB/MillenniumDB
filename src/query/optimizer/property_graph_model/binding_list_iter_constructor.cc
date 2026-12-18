@@ -794,7 +794,12 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
         }
         kept_per_element = pattern_route.by_element ? mode.path_count : 1;
 
-        op_graph_pattern.op->accept_visitor(*this);
+        PatternAutomaton automaton;
+        if (pattern_route.search) {
+            automaton = plan_search(op_graph_pattern);
+        } else {
+            op_graph_pattern.op->accept_visitor(*this);
+        }
 
         if (op_graph_pattern.path_var_id.has_value()) {
             bound_vars.insert(*op_graph_pattern.path_var_id);
@@ -804,7 +809,6 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
         one_per_pair_selector = false;
         const bool start_by_start = path_start.one_node;
         if (search) {
-            auto [source, automaton] = PatternAutomaton::from_tree(std::move(tmp_path));
             // the nodes that can end a match: the last node if it is bound before the pattern, or
             // else those that its labels and properties select
             std::optional<PatternEnds> ends;
@@ -816,7 +820,7 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
                 ends = PatternEnds { *last_var, std::move(scan) };
             }
             tmp_path = std::make_unique<PatternSearch>(
-                std::move(source),
+                std::move(tmp_path),
                 path_start.one_node_source,
                 std::move(automaton),
                 shortest,
@@ -868,7 +872,15 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
 void PathBindingIterConstructor::visit(OpPathUnion& op_union)
 {
     std::vector<std::unique_ptr<PathBindingIter>> iters;
+    plan_union(op_union.op_list.size(), [&](size_t branch) {
+        op_union.op_list[branch]->accept_visitor(*this);
+        iters.push_back(std::move(tmp_path));
+    });
+    tmp_path = std::make_unique<UnionPath>(std::move(iters));
+}
 
+void PathBindingIterConstructor::plan_union(size_t branches, const std::function<void(size_t)>& plan_branch)
+{
     std::set<VarId> previous_assigned_vars = assigned_vars;
     bool previous_is_first_iter = is_first_iter; // consider handling this in the logical plan
 
@@ -877,13 +889,12 @@ void PathBindingIterConstructor::visit(OpPathUnion& op_union)
     std::set<VarId> union_graph_pattern_vars = graph_pattern_vars;
     std::set<VarId> union_assigned_vars = assigned_vars;
 
-    for (auto& pattern : op_union.op_list) {
+    for (size_t branch = 0; branch < branches; branch++) {
         is_first_iter = previous_is_first_iter;
         graph_pattern_vars = previous_graph_pattern_vars;
         quantifier_or_union_depth++;
-        pattern->accept_visitor(*this);
+        plan_branch(branch);
         quantifier_or_union_depth--;
-        iters.push_back(std::move(tmp_path));
 
         union_graph_pattern_vars.insert(graph_pattern_vars.begin(), graph_pattern_vars.end());
         union_assigned_vars.insert(assigned_vars.begin(), assigned_vars.end());
@@ -893,7 +904,6 @@ void PathBindingIterConstructor::visit(OpPathUnion& op_union)
     graph_pattern_vars = std::move(union_graph_pattern_vars);
     assigned_vars = std::move(union_assigned_vars);
 
-    tmp_path = std::make_unique<UnionPath>(std::move(iters));
     path_start = {};
     union_or_quantifier = true;
 }
@@ -1228,8 +1238,15 @@ void PathBindingIterConstructor::visit(OpLinearPattern& op_linear_pattern)
             !reading_plans.empty(),
             on_rest
         );
-        tmp_path = std::make_unique<ExtendRight>(std::move(first_part), std::move(rest));
-        path_start = { true, true, true };
+        if (planning_search_source) {
+            // PatternSearch runs the rest as its first step (see plan_search)
+            tmp_path = std::move(first_part);
+            split_rest = std::move(rest);
+            path_start = { true, true, false };
+        } else {
+            tmp_path = std::make_unique<ExtendRight>(std::move(first_part), std::move(rest));
+            path_start = { true, true, true };
+        }
 
         graph_pattern_vars.insert(assigned_vars.begin(), assigned_vars.end());
         is_first_iter = false;
@@ -1329,7 +1346,8 @@ std::unique_ptr<PathBindingIter> PathBindingIterConstructor::filter_path(
     if (conditions.exprs.empty()) {
         return path;
     }
-    // the filter is the source of PatternAutomaton::from_tree, unless it is over an ExtendRight
+    // as a source of PatternSearch, the filter is the scan of one node through its filters when
+    // what it is over is, unless that is an ExtendRight
     path_start = { path_start.one_node, !path_start.join && path_start.one_node_source, false };
     return path_filter(
         std::move(path),
@@ -1337,6 +1355,74 @@ std::unique_ptr<PathBindingIter> PathBindingIterConstructor::filter_path(
         conditions.every_path ? &properties_read_by_filters : nullptr,
         conditions.every_path ? &endpoints_read_by_filters : nullptr
     );
+}
+
+PatternAutomaton PathBindingIterConstructor::plan_search(OpGraphPattern& op_graph_pattern)
+{
+    auto shape = PatternShape::of(op_graph_pattern, true);
+
+    // The first part of the path is the source. When it is a linear pattern that
+    // visit(OpLinearPattern) splits at its first node, the node is the source and the rest of the
+    // pattern the first step; when the planner reads it whole, the automaton is that of the parts
+    // after it
+    planning_search_source = shape.source == PatternShape::Source::FIRST_NODE;
+    shape.source_op->accept_visitor(*this);
+    planning_search_source = false;
+    if (shape.source == PatternShape::Source::FIRST_NODE && split_rest == nullptr) {
+        shape = PatternShape::of(op_graph_pattern, false);
+    }
+    auto source = std::move(tmp_path);
+    const PathStart source_start = path_start;
+
+    auto automaton = shape.automaton();
+    automaton.steps.resize(shape.steps.size());
+    plan_steps(shape, shape.path, automaton);
+
+    tmp_path = std::move(source);
+    path_start = source_start;
+    return automaton;
+}
+
+void PathBindingIterConstructor::plan_steps(
+    const PatternShape& shape,
+    const PatternShape::Part& part,
+    PatternAutomaton& automaton
+)
+{
+    using Kind = PatternShape::Part::Kind;
+    auto plan = [&](int32_t step) {
+        if (shape.steps[step].after_first_node) {
+            automaton.steps[step] = std::move(split_rest);
+        } else {
+            shape.steps[step].op->accept_visitor(*this);
+            automaton.steps[step] = std::move(tmp_path);
+        }
+    };
+
+    switch (part.kind) {
+    case Kind::SEQUENCE:
+        for (auto& next : part.parts) {
+            plan_steps(shape, next, automaton);
+        }
+        break;
+    case Kind::UNION:
+        plan_union(part.parts.size(), [&](size_t branch) {
+            plan_steps(shape, part.parts[branch], automaton);
+        });
+        break;
+    case Kind::LOOP:
+        // as visit(OpRepetition) plans a quantifier after the first part of the path
+        union_or_quantifier = false;
+        quantifier_or_union_depth++;
+        plan(part.step);
+        quantifier_or_union_depth--;
+        path_start = {};
+        union_or_quantifier = true;
+        break;
+    case Kind::STEP:
+        plan(part.step);
+        break;
+    }
 }
 
 void PathBindingIterConstructor::visit(OpNode& op_node)

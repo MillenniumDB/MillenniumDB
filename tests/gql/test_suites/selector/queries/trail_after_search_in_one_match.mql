@@ -1,0 +1,3 @@
+MATCH ANY SHORTEST (a {name:"s"})-[]->(m) (-[]->)* (b {name:"e"}),
+      ANY TRAIL (c {name:"a1"})-[]->(n) (-[]->)* (d {name:"z"})
+RETURN m.name, n.name
