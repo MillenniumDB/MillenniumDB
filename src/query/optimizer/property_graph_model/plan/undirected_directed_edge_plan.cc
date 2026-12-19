@@ -159,7 +159,13 @@ std::unique_ptr<BindingIter> UndirectedDirectedEdgePlan::add_direction_iter(std:
     if (direction.id == ObjectId::DIRECTION_RIGHT) {
         return std::make_unique<EdgeDirectionRight>(std::move(iter), direction_var);
     } else if (direction.id == ObjectId::DIRECTION_LEFT) {
-        return std::make_unique<EdgeDirectionLeft>(std::move(iter), direction_var);
+        return std::make_unique<EdgeDirectionLeft>(
+            std::move(iter),
+            direction_var,
+            from,
+            to,
+            EdgeDirectionLeft::Loops::Forward
+        );
     }
     throw LogicException("UndirectedDirectedEdgePlan must have a valid direction.");
 }

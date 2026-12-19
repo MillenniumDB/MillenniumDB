@@ -1,0 +1,2 @@
+MATCH (x {k:1})-[e:KL]-(y)
+RETURN e.name, x.name, y.name

@@ -79,7 +79,10 @@ std::unique_ptr<BindingIter> AnyDirectionEdgePlan::get_binding_iter() const
         );
         auto left = std::make_unique<EdgeDirectionLeft>(
             lookup(*gql_model.edge_from_to, to, to_assigned, from, from_assigned),
-            direction_var
+            direction_var,
+            from,
+            to,
+            EdgeDirectionLeft::Loops::Skip
         );
         auto undirected = std::make_unique<EdgeDirectionUndirected>(
             lookup(*gql_model.edge_n1_n2, from, from_assigned, to, to_assigned),
@@ -148,7 +151,10 @@ std::unique_ptr<BindingIter> AnyDirectionEdgePlan::get_binding_iter() const
         ranges_left[2] = ScanRange::get(edge, edge_assigned);
         auto left = std::make_unique<EdgeDirectionLeft>(
             std::make_unique<IndexScan<3>>(*gql_model.from_to_edge, std::move(ranges_left)),
-            direction_var
+            direction_var,
+            from,
+            to,
+            EdgeDirectionLeft::Loops::Skip
         );
 
         std::vector<std::unique_ptr<BindingIter>> iters;
@@ -182,7 +188,10 @@ std::unique_ptr<BindingIter> AnyDirectionEdgePlan::get_binding_iter() const
     ranges_left[2] = ScanRange::get(edge, edge_assigned);
     auto left = std::make_unique<EdgeDirectionLeft>(
         std::make_unique<IndexScan<3>>(*gql_model.to_from_edge, std::move(ranges_left)),
-        direction_var
+        direction_var,
+        from,
+        to,
+        EdgeDirectionLeft::Loops::Skip
     );
 
     std::vector<std::unique_ptr<BindingIter>> iters;
@@ -234,7 +243,8 @@ std::vector<std::unique_ptr<Plan>> AnyDirectionEdgePlan::forms() const
             to,
             from,
             direction_var,
-            ObjectId(ObjectId::DIRECTION_LEFT)
+            ObjectId(ObjectId::DIRECTION_LEFT),
+            /* skip_loops */ true
         ));
     }
     if (gql_model.catalog.undirected_edges_count > 0) {

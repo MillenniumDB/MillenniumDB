@@ -1,0 +1,2 @@
+MATCH p = (x)<~[e:L]~(y)
+RETURN p

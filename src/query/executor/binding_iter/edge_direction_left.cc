@@ -8,11 +8,17 @@ void EdgeDirectionLeft::_begin(Binding& _parent_binding)
 
 bool EdgeDirectionLeft::_next()
 {
-    if (!child_iter->next()) {
-        return false;
+    while (child_iter->next()) {
+        if (value(from) != value(to)) {
+            parent_binding->add(direction_var, ObjectId(ObjectId::DIRECTION_LEFT));
+            return true;
+        }
+        if (loops == Loops::Forward) {
+            parent_binding->add(direction_var, ObjectId(ObjectId::DIRECTION_RIGHT));
+            return true;
+        }
     }
-    parent_binding->add(direction_var, ObjectId(ObjectId::DIRECTION_LEFT));
-    return true;
+    return false;
 }
 
 void EdgeDirectionLeft::_reset()
@@ -30,6 +36,7 @@ void EdgeDirectionLeft::print(std::ostream& os, int indent, bool stats) const
     if (stats) {
         print_generic_stats(os, indent);
     }
-    os << std::string(indent, ' ') << "EdgeDirectionLeft()\n";
+    os << std::string(indent, ' ')
+       << "EdgeDirectionLeft(loops: " << (loops == Loops::Forward ? "forward" : "skipped") << ")\n";
     child_iter->print(os, indent + 2, stats);
 }
