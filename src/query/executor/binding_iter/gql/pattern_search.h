@@ -19,6 +19,7 @@
 class BindingExpr;
 
 namespace GQL {
+class LinearPatternPath;
 class PathFilter;
 
 // The nodes that can end a match, when the planner knows them: the last node of the path, bound
@@ -50,7 +51,9 @@ struct PatternEnds {
 //
 // A busy node is read once for each step that leaves it (see RangeStep): under MATCH COLLAPSE a
 // step that follows an edge, such as ( -[x]->()-[y]-> WHERE x.ts < y.ts )+, would otherwise pair
-// each edge into the node with every edge out of it.
+// each edge into the node with every edge out of it. At a node, such as the start, the step would
+// pair each edge out of the node with every edge out of the next: its first edge is read alone,
+// and the step goes on from each as from an edge.
 class PatternSearch : public PathBindingIter {
 public:
     // one_node_starts: the source is the scan of one node, as the planner built it
@@ -236,8 +239,13 @@ private:
     // the operators orders without an error (range_kind in pattern_search.cc), where the value of
     // the edge compares with them, and where a node has at least RANGE_MIN pieces: a smaller node
     // is cheap to read for each edge.
+    //
+    // At a node, the step reads the edges it can start with alone, where the planner can read
+    // them in the order the step would (LinearPatternPath::set_first_edge_iter), and goes on from
+    // each as from an edge: its pieces are those the step returns at the node, in its order.
     struct RangeStep {
         PathFilter* filter;
+        LinearPatternPath* pattern; // that the filter is over
         BindingExpr* comparison; // a filter, or a conjunct of one
         BindingExpr* own; // its operand that reads the edge the step follows
         BindingExpr* rest; // its operand that reads the rest of the step
@@ -277,17 +285,21 @@ private:
     boost::unordered_flat_map<NodeStep, Candidates, NodeStepHash> candidates;
 
     // what the edges into a node have taken of its candidates, by one transition and count: an
-    // index, below which (after) or from which (before) the candidates are still to take
+    // index, below which (after) or from which (before) the candidates are still to take. Edges
+    // read alone at a node are kept apart from those that paths end with: a piece after an edge
+    // read at a node adds that edge too, and a path of the same length that ends with an edge,
+    // searched later, would add the same piece with one edge less
     struct Taken {
         uint32_t position;
         uint32_t transition;
         uint64_t node;
         uint64_t count;
+        bool at_node;
 
         bool operator==(const Taken& other) const noexcept
         {
             return position == other.position && transition == other.transition && node == other.node
-                && count == other.count;
+                && count == other.count && at_node == other.at_node;
         }
     };
     struct TakenHash {
@@ -297,7 +309,7 @@ private:
             h ^= (key.position * 0xC2B2AE3D27D4EB4FULL) + (h << 6) + (h >> 2);
             h ^= (key.transition * 0x165667B19E3779F9ULL) + (h << 6) + (h >> 2);
             h ^= (key.count * 0x27D4EB2F165667C5ULL) + (h << 6) + (h >> 2);
-            return h;
+            return h ^ (key.at_node ? 0x5555555555555555ULL : 0);
         }
     };
     boost::unordered_flat_map<Taken, uint32_t, TakenHash> taken;
@@ -325,6 +337,7 @@ private:
     uint64_t stat_stopped = 0;
     uint64_t stat_ranges = 0; // edges whose pieces were taken from a range
     uint64_t stat_range_reads = 0; // busy nodes read for a range step
+    uint64_t stat_first_edges = 0; // edges that a range step read alone at a node
 
     void load_ends();
     void load_starts();

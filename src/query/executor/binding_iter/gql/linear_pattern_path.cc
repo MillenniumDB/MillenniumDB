@@ -19,6 +19,7 @@ void LinearPatternPath::begin(Binding& binding)
     if (edge_join_iter) {
         edge_join_iter->begin(binding);
     }
+    first_edge_begun = false;
 }
 
 void LinearPatternPath::reset()
@@ -127,6 +128,32 @@ void LinearPatternPath::set_edge_join_iter(std::unique_ptr<BindingIter>&& iter)
     edge_join_iter = std::move(iter);
 }
 
+void LinearPatternPath::set_first_edge_iter(std::unique_ptr<BindingIter>&& iter)
+{
+    first_edge_iter = std::move(iter);
+}
+
+void LinearPatternPath::begin_first_edges(ObjectId node)
+{
+    parent_binding->add(variables_in_pattern.front(), node);
+    if (first_edge_begun) {
+        first_edge_iter->reset();
+    } else {
+        first_edge_iter->begin(*parent_binding);
+        first_edge_begun = true;
+    }
+}
+
+std::optional<PathElement> LinearPatternPath::next_first_edge()
+{
+    // Between two calls, the edge·edge join after the edge binds the first node to the same node,
+    // which a union of scans reads again as it starts its next scan
+    if (!first_edge_iter->next()) {
+        return std::nullopt;
+    }
+    return edge_at(1);
+}
+
 void LinearPatternPath::assign_empty()
 {
     for (auto& var : variables_in_pattern) {
@@ -151,6 +178,9 @@ void LinearPatternPath::print(std::ostream& os, int indent, bool stats)
     child_iter->print(os, indent + 2, stats);
     if (edge_join_iter) {
         edge_join_iter->print(os, indent + 2, stats);
+    }
+    if (first_edge_iter) {
+        first_edge_iter->print(os, indent + 2, stats);
     }
 }
 

@@ -554,7 +554,7 @@ std::optional<PatternSearch::RangeStep> PatternSearch::range_step(PathBindingIte
     if (filter == nullptr) {
         return std::nullopt;
     }
-    auto* linear_pattern = dynamic_cast<const LinearPatternPath*>(&filter->child());
+    auto* linear_pattern = dynamic_cast<LinearPatternPath*>(&filter->child());
     if (linear_pattern == nullptr || !linear_pattern->starts_with_edge()) {
         return std::nullopt;
     }
@@ -641,9 +641,9 @@ std::optional<PatternSearch::RangeStep> PatternSearch::range_step(PathBindingIte
         const int lhs_side = *lhs_sides & (OWN | REST);
         const int rhs_side = *rhs_sides & (OWN | REST);
         if (lhs_side == OWN && rhs_side == REST) {
-            range = RangeStep { filter, condition, lhs, rhs, less, strict };
+            range = RangeStep { filter, linear_pattern, condition, lhs, rhs, less, strict };
         } else if (lhs_side == REST && rhs_side == OWN) {
-            range = RangeStep { filter, condition, rhs, lhs, !less, strict };
+            range = RangeStep { filter, linear_pattern, condition, rhs, lhs, !less, strict };
         } else {
             return std::nullopt;
         }
@@ -708,10 +708,23 @@ void PatternSearch::expand(uint32_t index)
             };
 
             stat_step_runs++;
-            if (element.is_edge && range_steps[transition.step]) {
+            const auto& range = range_steps[transition.step];
+            if (range && (element.is_edge || range->pattern->reads_first_edges())) {
                 const auto number = static_cast<uint32_t>(&transition - &automaton.transitions[position][0]);
-                const Taken by { position, number, element.end_node().id, next_count };
-                expand_range(transition.step, element, by, take);
+                if (element.is_edge) {
+                    const Taken by { position, number, element.end_node().id, next_count, false };
+                    expand_range(transition.step, element, by, take);
+                    continue;
+                }
+                // At a node, after each edge that the step can start with, in the order in which
+                // the step reads them: a piece adds the edge too, as it does when the step is run
+                // at the node
+                range->pattern->begin_first_edges(element.id);
+                while (auto edge = range->pattern->next_first_edge()) {
+                    stat_first_edges++;
+                    const Taken by { position, number, edge->end_node().id, next_count, true };
+                    expand_range(transition.step, *edge, by, take);
+                }
                 continue;
             }
             auto& step = *automaton.steps[transition.step];
@@ -950,7 +963,8 @@ void PatternSearch::print(std::ostream& os, int indent, bool stats)
            << " expanded: " << stat_expanded << " step_runs: " << stat_step_runs << " pieces: " << stat_pieces
            << " rows: " << stat_rows << " stopped: " << stat_stopped;
         if (!range_list.empty()) {
-            os << " ranges: " << stat_ranges << " range_reads: " << stat_range_reads;
+            os << " ranges: " << stat_ranges << " range_reads: " << stat_range_reads
+               << " first_edges: " << stat_first_edges;
         }
         os << "]\n";
     }
