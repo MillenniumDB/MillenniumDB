@@ -1,9 +1,11 @@
 #include "pattern_search.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <set>
 #include <string>
+#include <utility>
 
 #include "graph_models/common/datatypes/datetime.h"
 #include "graph_models/gql/comparisons.h"
@@ -185,11 +187,13 @@ PatternSearch::PatternSearch(
     one_node_starts(one_node_starts),
     automaton(std::move(automaton)),
     shortest(shortest),
+    seen(0, SeenHash { this }, SeenEqual { this }),
     ends(std::move(ends))
 {
     for (auto& step : this->automaton.steps) {
         range_steps.push_back(range_step(*step));
     }
+    last_layout.assign(this->automaton.steps.size() + 1, NONE);
 }
 
 void PatternSearch::begin(Binding& binding)
@@ -289,13 +293,14 @@ void PatternSearch::load_starts()
 void PatternSearch::clear_search()
 {
     if (states.size() * 64 < seen.bucket_count()) {
-        for (const auto& state : states) {
-            seen.erase(key_of(state.position, state.element, state.count));
+        for (uint32_t i = 0; i < states.size(); i++) {
+            seen.erase(key_of_state(i));
         }
     } else {
         seen.clear();
     }
     states.clear();
+    piece_words.clear();
     fifo.clear();
     by_length = {};
     ends_answered = 0;
@@ -308,8 +313,7 @@ void PatternSearch::push_start(PathBinding&& path)
     for (auto& bound : path.elements) {
         length += bound.element.is_edge;
     }
-    const PathElement end = path.end_element();
-    push({ NONE, automaton.first_position, 0, length, end, std::move(path) });
+    push({ NONE, automaton.first_position, 0, length, path.end_element() }, &path, automaton.steps.size());
 }
 
 bool PatternSearch::next_start()
@@ -354,44 +358,137 @@ PatternSearch::Key PatternSearch::key_of(uint32_t position, const PathElement& e
     return { position, element, loop < 0 ? 0 : std::min(count, automaton.loops[loop].lower) };
 }
 
+uint32_t PatternSearch::layout_of(const PathBinding& piece, size_t step)
+{
+    const auto extras = [](const PathElement& element) {
+        return !element.direction.is_null() || !element.from.is_null() || !element.to.is_null();
+    };
+    const auto fits = [&](const Layout& layout) {
+        if (layout.elements.size() != piece.elements.size()) {
+            return false;
+        }
+        for (size_t i = 0; i < piece.elements.size(); i++) {
+            const auto& [element, vars] = piece.elements[i];
+            const ElementLayout& of_element = layout.elements[i];
+            if (of_element.is_edge != element.is_edge || of_element.extras != extras(element)
+                || of_element.vars != vars)
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+    // most pieces of a step have the layout of the one before, and a pattern has few layouts
+    uint32_t& last = last_layout[step];
+    if (last != NONE && fits(layouts[last])) {
+        return last;
+    }
+    for (uint32_t i = 0; i < layouts.size(); i++) {
+        if (fits(layouts[i])) {
+            return last = i;
+        }
+    }
+    Layout layout { {}, 0, 0 };
+    for (const auto& [element, vars] : piece.elements) {
+        layout.last = layout.words;
+        layout.elements.push_back({ element.is_edge, extras(element), vars });
+        layout.words += extras(element) ? 4 : 1;
+    }
+    layouts.push_back(std::move(layout));
+    return last = static_cast<uint32_t>(layouts.size() - 1);
+}
+
+PathElement PatternSearch::element_at(uint64_t word, const ElementLayout& layout) const
+{
+    PathElement element { ObjectId(piece_words[word]) };
+    element.is_edge = layout.is_edge;
+    if (layout.extras) {
+        element.direction = ObjectId(piece_words[word + 1]);
+        element.from = ObjectId(piece_words[word + 2]);
+        element.to = ObjectId(piece_words[word + 3]);
+    }
+    return element;
+}
+
+PathElement PatternSearch::element_of(uint32_t index) const
+{
+    const State& state = states[index];
+    const Layout& layout = layouts[state.layout & ~ADDED_NOTHING];
+    const ElementLayout& last = layout.elements.back();
+    // a node is known by its id
+    if (!last.extras) {
+        PathElement element { ObjectId(state.end) };
+        element.is_edge = last.is_edge;
+        return element;
+    }
+    return element_at(state.piece + layout.last, last);
+}
+
+PatternSearch::Key PatternSearch::key_of_state(uint32_t index) const
+{
+    return key_of(states[index].position, element_of(index), states[index].count);
+}
+
 // Below the lower bound of its loop the count is part of the state: a path that is too short does
 // not rule out a longer one. From the lower bound on, the state with fewer iterations can do all
 // that one with more can: with an upper bound it has more iterations left, without one the count
 // does not matter.
-PatternSearch::Seen& PatternSearch::seen_of(const State& state)
-{
-    return seen[key_of(state.position, state.element, state.count)];
-}
-
-void PatternSearch::push(State&& state)
+void PatternSearch::push(const Arrival& arrival, const PathBinding* piece, size_t step)
 {
     // ANY: a state is settled when it is first reached. ANY SHORTEST: when it is taken from the
     // queue, as a shorter path may still reach it
-    const uint64_t rank = rank_of(state.position, state.count);
-    Seen& entry = seen_of(state);
-    if (entry.settled <= rank) {
+    const uint64_t rank = rank_of(arrival.position, arrival.count);
+    const Key key = key_of(arrival.position, arrival.element, arrival.count);
+    const auto found = seen.find(key);
+    Seen* entry = found == seen.end() ? nullptr : &found->second;
+    if (entry != nullptr && entry->settled <= rank) {
         return;
     }
-    if (!shortest) {
-        entry.settled = rank;
+    // A path that waits with no more edges and no higher count will do all that this one can, and
+    // no later: without this a busy node would queue a state for every pair of its edges. Only the
+    // shortest waiting path is remembered, so some states are still queued twice, and left out
+    // when they are taken
+    if (shortest && entry != nullptr && entry->waiting_length <= arrival.length
+        && entry->waiting_count <= rank)
+    {
+        return;
+    }
+    const uint64_t end = arrival.element.id.id;
+    State state { arrival.parent, arrival.position, 0, hash_of(key), 0, end, arrival.count, arrival.length };
+    if (piece == nullptr || piece->elements.empty()) {
+        // a start has a piece: its path from the source
+        const State& parent = states[arrival.parent];
+        state.layout = parent.layout | ADDED_NOTHING;
+        state.piece = parent.piece;
     } else {
-        // A path that waits with no more edges and no higher count will do all that this one
-        // can, and no later: without this a busy node would queue a state for every pair of its
-        // edges. Only the shortest waiting path is remembered, so some states are still queued
-        // twice, and left out when they are taken
-        if (entry.waiting_length <= state.length && entry.waiting_count <= rank) {
-            return;
-        }
-        if (state.length < entry.waiting_length
-            || (state.length == entry.waiting_length && rank < entry.waiting_count))
-        {
-            entry.waiting_length = state.length;
-            entry.waiting_count = rank;
+        state.layout = layout_of(*piece, step);
+        state.piece = piece_words.size();
+        const Layout& layout = layouts[state.layout];
+        for (size_t i = 0; i < piece->elements.size(); i++) {
+            const PathElement& element = piece->elements[i].element;
+            piece_words.push_back(element.id.id);
+            if (layout.elements[i].extras) {
+                piece_words.push_back(element.direction.id);
+                piece_words.push_back(element.from.id);
+                piece_words.push_back(element.to.id);
+            }
         }
     }
     const auto index = static_cast<uint32_t>(states.size());
     const uint64_t length = state.length;
-    states.push_back(std::move(state));
+    states.push_back(state);
+    if (entry == nullptr) {
+        // the first state of its key, by which the table keeps the key
+        entry = &seen.try_emplace(index).first->second;
+    }
+    if (!shortest) {
+        entry->settled = rank;
+    } else if (length < entry->waiting_length
+               || (length == entry->waiting_length && rank < entry->waiting_count))
+    {
+        entry->waiting_length = length;
+        entry->waiting_count = rank;
+    }
     stat_states++;
     if (shortest) {
         by_length.push({ length, index });
@@ -416,7 +513,7 @@ bool PatternSearch::pop(uint32_t& index)
         by_length.pop();
         const State& state = states[index];
         const uint64_t rank = rank_of(state.position, state.count);
-        Seen& entry = seen_of(state);
+        Seen& entry = seen.find(key_of_state(index))->second;
         if (entry.settled <= rank) {
             continue;
         }
@@ -556,7 +653,7 @@ void PatternSearch::expand(uint32_t index)
 {
     // push may move the states: nothing of this one is read by reference after it
     const uint64_t length = states[index].length;
-    const PathElement element = states[index].element;
+    const PathElement element = element_of(index);
     stat_expanded++;
 
     // An empty transition is gone through at once, with no state of its own: the element and the
@@ -579,7 +676,7 @@ void PatternSearch::expand(uint32_t index)
 
             if (transition.step < 0) {
                 if (meets[transition.to] || transition.to == automaton.last_position) {
-                    push({ index, transition.to, next_count, length, element, {} });
+                    push({ index, transition.to, next_count, length, element }, nullptr, 0);
                 } else {
                     through.push_back({ transition.to, next_count });
                 }
@@ -589,7 +686,7 @@ void PatternSearch::expand(uint32_t index)
             auto take = [&](PathBinding&& piece) {
                 stat_pieces++;
                 if (piece.elements.empty()) {
-                    push({ index, transition.to, next_count, length, element, {} });
+                    push({ index, transition.to, next_count, length, element }, nullptr, 0);
                     return;
                 }
                 // an edge that the piece shares with the path before it is counted once
@@ -600,8 +697,12 @@ void PatternSearch::expand(uint32_t index)
                 if (element.is_edge && piece.elements.front().element.is_edge) {
                     added--;
                 }
-                const PathElement end = piece.end_element();
-                push({ index, transition.to, next_count, length + added, end, std::move(piece) });
+                const Arrival arrival { index,
+                                        transition.to,
+                                        next_count,
+                                        length + added,
+                                        piece.end_element() };
+                push(arrival, &piece, transition.step);
             };
 
             stat_step_runs++;
@@ -761,13 +862,33 @@ std::unique_ptr<PathBinding> PatternSearch::build(uint32_t index) const
     std::vector<uint32_t> chain;
     size_t size = 0;
     for (uint32_t i = index; i != NONE; i = states[i].parent) {
-        chain.push_back(i);
-        size += states[i].piece.elements.size();
+        if (!(states[i].layout & ADDED_NOTHING)) {
+            chain.push_back(i);
+            size += layouts[states[i].layout].elements.size();
+        }
     }
     auto path = std::make_unique<PathBinding>();
     path->elements.reserve(size);
     for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
-        path->concat(states[*it].piece);
+        const State& state = states[*it];
+        uint64_t word = state.piece;
+        bool first = true;
+        for (const ElementLayout& layout : layouts[state.layout].elements) {
+            const PathElement element = element_at(word, layout);
+            word += layout.extras ? 4 : 1;
+            // as concat joins a piece to the path: its first element, if it is the last one of the
+            // path, gets the variables of both
+            if (std::exchange(first, false) && !path->elements.empty()
+                && path->elements.back().element.is_edge == element.is_edge)
+            {
+                assert(path->elements.back().element == element);
+                for (auto var : layout.vars) {
+                    path->elements.back().vars.insert(var);
+                }
+                continue;
+            }
+            path->elements.push_back({ element, layout.vars });
+        }
     }
     return path;
 }
@@ -803,7 +924,7 @@ std::unique_ptr<PathBinding> PatternSearch::next()
             // A start answers each end once: once it has answered every node that can end a match,
             // the rest of its search can return nothing. A path that ends with an edge, under
             // MATCH COLLAPSE, answers none of them
-            const PathElement& end = states[index].element;
+            const PathElement end = element_of(index);
             if (ends_known && !end.is_edge && end_ids.count(end.id.id) && ++ends_answered == end_ids.size()) {
                 fifo.clear();
                 by_length = {};
