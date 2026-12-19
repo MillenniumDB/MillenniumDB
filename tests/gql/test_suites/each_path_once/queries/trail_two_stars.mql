@@ -1,0 +1,2 @@
+MATCH p = TRAIL (a {name:"n0"}) (-[]->)+ (-[]->)+ (b {name:"n3"})
+RETURN p

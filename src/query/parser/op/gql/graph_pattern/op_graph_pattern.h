@@ -1,7 +1,10 @@
 #pragma once
 
 #include <algorithm>
+#include <iterator>
+#include <map>
 #include <optional>
+#include <set>
 
 #include "query/parser/op/gql/graph_pattern/op_basic_graph_pattern.h"
 #include "query/parser/op/gql/graph_pattern/op_edge.h"
@@ -72,6 +75,39 @@ public:
     bool iterations_alike() const
     {
         return iterations_alike(*op);
+    }
+
+    // Whether two rows of the pattern can hold one path, matched in two ways with the same named
+    // variables: through two branches of a union, or with its edges shared out differently between
+    // two quantifiers. GPML keeps one copy of such a path before a selector counts, so the
+    // selectors count paths, not the ways they match, and without one a path is listed once.
+    // A quantifier returns each path that it matches once (Repetition), so only what is outside
+    // every quantifier counts:
+    //   - two branches of a union, unless one of them names in each of its matches a variable that
+    //     nothing else in the pattern names, which tells its matches from those of the other;
+    //   - two quantifiers or unions in a row, with no named node or edge between them. Such an
+    //     element is where one ends and the next starts, as its place on the path tells. So is a
+    //     quantifier with at least one iteration, all of one shape, each naming a variable that
+    //     nothing else names: where that variable is tells where the quantifier starts and ends;
+    //   - under MATCH COLLAPSE, a quantifier with an edge pattern that has no node written at an
+    //     end, whose iterations differ in shape, or that may match nothing and names no variable
+    //     of its own. Its paths may then end with an edge or a node, and one path can match both
+    //     ways: an optional quantifier next to an edge pattern matches that same edge, or nothing.
+    bool may_repeat_paths() const
+    {
+        std::map<VarId, uint64_t> names;
+        count_names(*op, names);
+        uint64_t in_a_row = 0;
+        return may_repeat_paths(*op, names, in_a_row);
+    }
+
+    // Whether the pattern starts with a union. Else it starts with a linear pattern, or with a
+    // quantifier that goes on from the scan of one node, and the leftmost fragment of its plan
+    // returns each of its paths once. The paths that go on from one of them come together
+    // (ExtendRight), so a path and its copies come in one run of the paths of their start
+    bool starts_with_union() const
+    {
+        return starts_with_union(*op);
     }
 
     void accept_visitor(OpVisitor& visitor) override
@@ -244,6 +280,232 @@ private:
             return nested->bounded();
         }
         return dynamic_cast<const OpLinearPattern*>(&part) != nullptr;
+    }
+
+    // names: how many nodes and edges of the whole pattern each variable names
+    // in_a_row: how many quantifiers and unions came since the last named element, in path order
+    static bool may_repeat_paths(const Op& part, const std::map<VarId, uint64_t>& names, uint64_t& in_a_row)
+    {
+        if (auto* repetition = dynamic_cast<const OpRepetition*>(&part)) {
+            const bool one_shape = of_one_shape(*repetition->op);
+            const bool own_variable = names_own_variable(*repetition->op, names);
+            if (has_node_off_path(*repetition->op)
+                && (!one_shape || (repetition->lower == 0 && !own_variable)))
+            {
+                return true;
+            }
+            if (repetition->lower > 0 && one_shape && own_variable) {
+                in_a_row = 0;
+                return false;
+            }
+            return ++in_a_row > 1;
+        } else if (auto* path_union = dynamic_cast<const OpPathUnion*>(&part)) {
+            uint64_t not_told_apart = 0;
+            for (const auto& branch : path_union->op_list) {
+                uint64_t branch_in_a_row = 0;
+                if (may_repeat_paths(*branch, names, branch_in_a_row)) {
+                    return true;
+                }
+                not_told_apart += !names_own_variable(*branch, names);
+            }
+            return not_told_apart > 1 || ++in_a_row > 1;
+        } else if (auto* sequence = dynamic_cast<const OpBasicGraphPattern*>(&part)) {
+            for (const auto& pattern : sequence->patterns) {
+                if (may_repeat_paths(*pattern, names, in_a_row)) {
+                    return true;
+                }
+            }
+        } else if (auto* where = dynamic_cast<const OpWhere*>(&part)) {
+            return may_repeat_paths(*where->op, names, in_a_row);
+        } else if (auto* nested = dynamic_cast<const OpGraphPattern*>(&part)) {
+            return may_repeat_paths(*nested->op, names, in_a_row);
+        } else if (auto* linear_pattern = dynamic_cast<const OpLinearPattern*>(&part)) {
+            for (const auto& element : linear_pattern->patterns) {
+                if (names_element(*element)) {
+                    in_a_row = 0;
+                }
+            }
+        } else if (names_element(part)) {
+            in_a_row = 0;
+        }
+        return false;
+    }
+
+    // Whether each match of the part names a variable that nothing outside the part names
+    static bool names_own_variable(const Op& part, const std::map<VarId, uint64_t>& names)
+    {
+        std::map<VarId, uint64_t> in_part;
+        count_names(part, in_part);
+        std::set<VarId> always;
+        named_in_each_match(part, always);
+        for (auto var : always) {
+            if (in_part[var] == names.at(var)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Adds how many nodes and edges of the part each variable names
+    static void count_names(const Op& part, std::map<VarId, uint64_t>& names)
+    {
+        if (auto* repetition = dynamic_cast<const OpRepetition*>(&part)) {
+            count_names(*repetition->op, names);
+        } else if (auto* path_union = dynamic_cast<const OpPathUnion*>(&part)) {
+            for (const auto& branch : path_union->op_list) {
+                count_names(*branch, names);
+            }
+        } else if (auto* sequence = dynamic_cast<const OpBasicGraphPattern*>(&part)) {
+            for (const auto& pattern : sequence->patterns) {
+                count_names(*pattern, names);
+            }
+        } else if (auto* where = dynamic_cast<const OpWhere*>(&part)) {
+            count_names(*where->op, names);
+        } else if (auto* nested = dynamic_cast<const OpGraphPattern*>(&part)) {
+            count_names(*nested->op, names);
+        } else if (auto* linear_pattern = dynamic_cast<const OpLinearPattern*>(&part)) {
+            for (const auto& element : linear_pattern->patterns) {
+                count_names(*element, names);
+            }
+        } else if (names_element(part)) {
+            names[element_var(part)]++;
+        }
+    }
+
+    // Adds the variables that each match of the part names
+    static void named_in_each_match(const Op& part, std::set<VarId>& vars)
+    {
+        if (auto* repetition = dynamic_cast<const OpRepetition*>(&part)) {
+            if (repetition->lower > 0) {
+                named_in_each_match(*repetition->op, vars);
+            }
+        } else if (auto* path_union = dynamic_cast<const OpPathUnion*>(&part)) {
+            std::set<VarId> in_all;
+            bool first = true;
+            for (const auto& branch : path_union->op_list) {
+                std::set<VarId> in_branch;
+                named_in_each_match(*branch, in_branch);
+                if (first) {
+                    in_all = std::move(in_branch);
+                    first = false;
+                } else {
+                    std::set<VarId> both;
+                    std::set_intersection(
+                        in_all.begin(),
+                        in_all.end(),
+                        in_branch.begin(),
+                        in_branch.end(),
+                        std::inserter(both, both.begin())
+                    );
+                    in_all = std::move(both);
+                }
+            }
+            vars.insert(in_all.begin(), in_all.end());
+        } else if (auto* sequence = dynamic_cast<const OpBasicGraphPattern*>(&part)) {
+            for (const auto& pattern : sequence->patterns) {
+                named_in_each_match(*pattern, vars);
+            }
+        } else if (auto* where = dynamic_cast<const OpWhere*>(&part)) {
+            named_in_each_match(*where->op, vars);
+        } else if (auto* nested = dynamic_cast<const OpGraphPattern*>(&part)) {
+            named_in_each_match(*nested->op, vars);
+        } else if (auto* linear_pattern = dynamic_cast<const OpLinearPattern*>(&part)) {
+            for (const auto& element : linear_pattern->patterns) {
+                named_in_each_match(*element, vars);
+            }
+        } else if (names_element(part)) {
+            vars.insert(element_var(part));
+        }
+    }
+
+    // Whether each match of the part has the same shape: no quantifier and no union in it
+    static bool of_one_shape(const Op& part)
+    {
+        if (dynamic_cast<const OpRepetition*>(&part) != nullptr) {
+            return false;
+        } else if (dynamic_cast<const OpPathUnion*>(&part) != nullptr) {
+            return false;
+        } else if (auto* sequence = dynamic_cast<const OpBasicGraphPattern*>(&part)) {
+            for (const auto& pattern : sequence->patterns) {
+                if (!of_one_shape(*pattern)) {
+                    return false;
+                }
+            }
+        } else if (auto* where = dynamic_cast<const OpWhere*>(&part)) {
+            return of_one_shape(*where->op);
+        } else if (auto* nested = dynamic_cast<const OpGraphPattern*>(&part)) {
+            return of_one_shape(*nested->op);
+        }
+        return true;
+    }
+
+    // Whether the part has a node off the path, as MATCH COLLAPSE makes at an end of an edge
+    // pattern where no node is written: the part may then start or end with an edge
+    static bool has_node_off_path(const Op& part)
+    {
+        if (auto* node = dynamic_cast<const OpNode*>(&part)) {
+            return !node->on_path;
+        } else if (auto* repetition = dynamic_cast<const OpRepetition*>(&part)) {
+            return has_node_off_path(*repetition->op);
+        } else if (auto* path_union = dynamic_cast<const OpPathUnion*>(&part)) {
+            for (const auto& branch : path_union->op_list) {
+                if (has_node_off_path(*branch)) {
+                    return true;
+                }
+            }
+        } else if (auto* sequence = dynamic_cast<const OpBasicGraphPattern*>(&part)) {
+            for (const auto& pattern : sequence->patterns) {
+                if (has_node_off_path(*pattern)) {
+                    return true;
+                }
+            }
+        } else if (auto* where = dynamic_cast<const OpWhere*>(&part)) {
+            return has_node_off_path(*where->op);
+        } else if (auto* nested = dynamic_cast<const OpGraphPattern*>(&part)) {
+            return has_node_off_path(*nested->op);
+        } else if (auto* linear_pattern = dynamic_cast<const OpLinearPattern*>(&part)) {
+            for (const auto& element : linear_pattern->patterns) {
+                if (has_node_off_path(*element)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // the variable of a node or an edge
+    static VarId element_var(const Op& op)
+    {
+        if (auto* node = dynamic_cast<const OpNode*>(&op)) {
+            return node->id;
+        }
+        return dynamic_cast<const OpEdge&>(op).id;
+    }
+
+    static bool starts_with_union(const Op& part)
+    {
+        if (dynamic_cast<const OpPathUnion*>(&part) != nullptr) {
+            return true;
+        } else if (auto* sequence = dynamic_cast<const OpBasicGraphPattern*>(&part)) {
+            return !sequence->patterns.empty() && starts_with_union(*sequence->patterns.front());
+        } else if (auto* where = dynamic_cast<const OpWhere*>(&part)) {
+            return starts_with_union(*where->op);
+        } else if (auto* nested = dynamic_cast<const OpGraphPattern*>(&part)) {
+            return starts_with_union(*nested->op);
+        }
+        return false;
+    }
+
+    // whether the op is a node or an edge with a name, which binds it in every row
+    static bool names_element(const Op& op)
+    {
+        if (auto* node = dynamic_cast<const OpNode*>(&op)) {
+            return !get_query_ctx().is_internal(node->id);
+        }
+        if (auto* edge = dynamic_cast<const OpEdge*>(&op)) {
+            return !get_query_ctx().is_internal(edge->id);
+        }
+        return false;
     }
 };
 } // namespace GQL

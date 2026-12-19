@@ -1,0 +1,2 @@
+MATCH p = ALL SHORTEST (a {name:"n0"}) (-[]->){0,2} (-[]->){0,2} (b WHERE b.name > a.name)
+RETURN p

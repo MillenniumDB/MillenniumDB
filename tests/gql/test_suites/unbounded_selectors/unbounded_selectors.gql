@@ -12,6 +12,16 @@ S3 :N name:"s3"
 C0 :N name:"c0"
 C1 :N name:"c1"
 C2 :N name:"c2"
+P0 :N name:"p0"
+P1 :N name:"p1"
+P2 :N name:"p2"
+P3 :N name:"p3"
+Q0 :N name:"q0"
+Q1 :N name:"q1"
+Q2 :N name:"q2"
+R0 :N name:"r0"
+R1 :N name:"r1"
+R2 :N name:"r2"
 S0->U0 :E ts:1
 U0->S1 :E ts:3
 S0->V0 :E ts:2
@@ -30,3 +40,12 @@ C0->C1 :E ts:1
 C1->C0 :E ts:2
 C0->C2 :E ts:3
 C2->C0 :E ts:4
+P0->P1 :E :F
+P1->P2 :E
+P0->P3 :E
+P3->P2 :E
+Q0->Q1 :E
+Q1->Q2 :E
+R0->R1 :E
+R0->R1 :E
+R1->R2 :E

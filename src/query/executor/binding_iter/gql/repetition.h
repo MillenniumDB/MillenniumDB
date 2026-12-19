@@ -63,6 +63,8 @@ private:
     std::map<std::pair<PathElement, uint64_t>, uint64_t> reached;
     // with a restrictor and not once, the paths reached instead
     std::set<std::pair<PathBinding, uint64_t>> visited_paths;
+    // when distinct, iterations that went on from cur_list, without variables of anonymous elements
+    std::set<PathBinding> iterations_from_path;
     std::deque<std::pair<PathBinding, uint64_t>> queue;
     uint64_t cur_repetitions = 0;
     PathBinding cur_list;
@@ -81,6 +83,10 @@ private:
     // SHORTEST k and ANY k (PatternRoute::by_element). The search reaches an element with ever more
     // iterations, so these are the paths with the fewest
     const uint64_t kept;
+    // Without a restrictor, k paths kept and a body with a union or a quantifier: the body can
+    // match one path in two ways, as an edge with two labels matches both branches of a union.
+    // GPML counts the path once (PathsPerPair), so the second way does not take one of the k
+    const bool distinct;
 
     // set when a search starts, as a Repetition may be asked for a result before it has a boundary
     bool return_zero_length = false;

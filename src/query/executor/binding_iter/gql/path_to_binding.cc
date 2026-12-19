@@ -9,13 +9,17 @@ PathToBinding::PathToBinding(
     std::map<VarId, GQL::VarType> types,
     std::shared_ptr<const std::set<VarId>> read_vars,
     std::optional<VarId> path_var,
-    GQL::PathMode::Restrictor restrictor
+    GQL::PathMode::Restrictor restrictor,
+    bool distinct,
+    bool by_start
 ) :
     child_iter(std::move(iter)),
     path_var(path_var),
     types(types),
     read_vars(std::move(read_vars)),
-    restrictor(restrictor)
+    restrictor(restrictor),
+    distinct(distinct),
+    by_start(by_start)
 { }
 
 void PathToBinding::_begin(Binding& parent_binding)
@@ -31,13 +35,38 @@ void PathToBinding::_begin(Binding& parent_binding)
             built_lists.insert(var);
         }
     }
+    clear_returned();
     child_iter->begin(parent_binding);
 }
 
 void PathToBinding::_reset()
 {
     restore_overwritten_values();
+    clear_returned();
     child_iter->reset();
+}
+
+void PathToBinding::clear_returned()
+{
+    // erased rather than cleared, which would take the time of all the buckets that the largest
+    // start needed
+    returned.erase(returned.begin(), returned.end());
+    returned_start.reset();
+}
+
+bool PathToBinding::returned_before(const PathBinding& path)
+{
+    if (!distinct) {
+        return false;
+    }
+    // a copy starts where the path does
+    if (by_start && !path.elements.empty()
+        && !(returned_start && *returned_start == path.elements.front().element))
+    {
+        clear_returned();
+        returned_start = path.elements.front().element;
+    }
+    return !returned.insert(path.reduced_key()).second;
 }
 
 void PathToBinding::restore_overwritten_values()
@@ -52,11 +81,11 @@ bool PathToBinding::_next()
 {
     restore_overwritten_values();
 
-    auto list = child_iter->next();
-    while (list != nullptr && list->breaks(restrictor)) {
-        list = child_iter->next();
+    current_path = child_iter->next();
+    while (current_path != nullptr && (current_path->breaks(restrictor) || returned_before(*current_path))) {
+        current_path = child_iter->next();
     }
-    if (list == nullptr) {
+    if (current_path == nullptr) {
         return false;
     }
 
@@ -69,11 +98,11 @@ bool PathToBinding::_next()
     std::map<VarId, std::vector<ObjectId>> groups;
 
     current_ends = {};
-    if (!list->elements.empty()) {
-        current_ends.first = list->elements.front().element;
-        current_ends.last = list->elements.back().element;
+    if (!current_path->elements.empty()) {
+        current_ends.first = current_path->elements.front().element;
+        current_ends.last = current_path->elements.back().element;
     }
-    for (auto& [element, vars] : list->elements) {
+    for (auto& [element, vars] : current_path->elements) {
         current_ends.edges += element.is_edge;
         for (auto& var : vars) {
             if (!types[var].is_group()) {
@@ -88,7 +117,7 @@ bool PathToBinding::_next()
         parent_binding->add(var, GQL::Conversions::pack_list(oids));
     }
     if (build_path) {
-        assign_path_var(list);
+        assign_path_var(current_path);
     }
 
     return true;
@@ -122,11 +151,11 @@ void PathToBinding::print(std::ostream& os, int indent, bool stats) const
 {
     os << std::string(indent, ' ');
 
+    os << "PathToBinding(";
     if (path_var.has_value()) {
-        os << "PathToBinding(" << *path_var << ")\n";
-    } else {
-        os << "PathToBinding()\n";
+        os << *path_var << (distinct ? ", " : "");
     }
+    os << (distinct ? "distinct" : "") << (distinct && by_start ? ", by start" : "") << ")\n";
 
     child_iter->print(os, indent + 2, stats);
 }

@@ -1,0 +1,2 @@
+MATCH (a {name:"n1"}) (-[e:A]-> | -[e:B]->) (b)
+RETURN b.name AS b, e

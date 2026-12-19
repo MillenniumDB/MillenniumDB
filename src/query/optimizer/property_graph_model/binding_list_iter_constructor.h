@@ -133,6 +133,7 @@ private:
     // what that WHERE has to put after its filter: the rows of each pair, from this PathToBinding
     const PathToBinding* pattern_paths = nullptr;
     PathMode pattern_mode;
+    bool pattern_distinct = false;
     bool pattern_start_by_start = false;
     // of a WHERE on the linear pattern about to be visited, from visit(OpWhere)
     StepConditions linear_pattern_conditions;

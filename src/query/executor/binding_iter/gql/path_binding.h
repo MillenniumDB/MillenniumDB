@@ -132,6 +132,33 @@ public:
         return res;
     }
 
+    // What tells the path apart from another that is not a copy of it, as words: the path without
+    // the variables of anonymous elements, as without_internal_vars, in less memory for a large
+    // set of them. The number of elements and whether the first is an edge, then each element: a
+    // node as its id, an edge as its id, its direction and the node it is taken from, which tell
+    // the node it goes to. Then each named variable with the place of the element it binds
+    std::vector<uint64_t> reduced_key() const
+    {
+        std::vector<uint64_t> key;
+        key.reserve(1 + 3 * elements.size());
+        key.push_back(elements.size() << 1 | (!elements.empty() && elements.front().element.is_edge));
+        for (auto& bound : elements) {
+            key.push_back(bound.element.id.id);
+            if (bound.element.is_edge) {
+                key.push_back(bound.element.direction.id);
+                key.push_back(bound.element.from.id);
+            }
+        }
+        for (uint64_t i = 0; i < elements.size(); i++) {
+            for (auto var : elements[i].vars) {
+                if (!get_query_ctx().is_internal(var)) {
+                    key.push_back(i << 32 | var.id);
+                }
+            }
+        }
+        return key;
+    }
+
     void push_right(const PathElement& element, VarId var)
     {
         // nodes and edges alternate, and an edge starts and ends at the nodes next to it
@@ -213,5 +240,18 @@ public:
             }
             os << ":" << element.id << close;
         }
+    }
+};
+
+// For unordered containers of reduced keys (PathBinding::reduced_key)
+struct ReducedKeyHash {
+    size_t operator()(const std::vector<uint64_t>& key) const noexcept
+    {
+        uint64_t h = key.size();
+        for (auto word : key) {
+            h = (h ^ word) * 0x9E3779B97F4A7C15ULL;
+            h ^= h >> 32;
+        }
+        return h;
     }
 };

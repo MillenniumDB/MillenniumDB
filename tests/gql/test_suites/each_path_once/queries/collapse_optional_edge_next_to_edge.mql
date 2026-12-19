@@ -1,0 +1,2 @@
+MATCH COLLAPSE p = (s {name:"n1"}) (-[]->)? -[:A]-> (t)
+RETURN p
