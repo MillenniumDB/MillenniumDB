@@ -201,12 +201,13 @@ std::optional<size_t> few_first(const std::vector<std::unique_ptr<Plan>>& plans)
     return best;
 }
 
-// The greedy plan of `plans`, started by their checks, then by the lookups of the edges bound before
-// them, and then by `first`: a plan whose variables are all bound before it reads one row or none,
-// and the greedy order, which joins each plan to one that shares a variable, would put it last. A
-// lookup reads one row in each direction, and `first` after it is checked against the ends it binds
-std::unique_ptr<Plan>
-    checks_first(const std::vector<std::unique_ptr<Plan>>& plans, std::optional<size_t> first)
+// The plans that the greedy plan of `plans` starts with: their checks, then the lookups of the
+// edges bound before them, and then `first`. A plan whose variables are all bound before it reads
+// one row or none, and the greedy order, which joins each plan to one that shares a variable, would
+// put it last. A lookup reads one row in each direction, and `first` after it is checked against
+// the ends it binds
+std::vector<size_t>
+    checks_first_order(const std::vector<std::unique_ptr<Plan>>& plans, std::optional<size_t> first)
 {
     std::vector<size_t> firsts;
     for (size_t i = 0; i < plans.size(); i++) {
@@ -222,7 +223,21 @@ std::unique_ptr<Plan>
     if (first) {
         firsts.push_back(*first);
     }
-    return GreedyOptimizer::get_plan(plans, firsts);
+    return firsts;
+}
+
+// The greedy plan of `plans`, started by the plans of checks_first_order
+std::unique_ptr<Plan>
+    checks_first(const std::vector<std::unique_ptr<Plan>>& plans, std::optional<size_t> first)
+{
+    return GreedyOptimizer::get_plan(plans, checks_first_order(plans, first));
+}
+
+// The plan that the plan of checks_first reads first, in its outermost loop
+size_t checks_first_start(const std::vector<std::unique_ptr<Plan>>& plans, std::optional<size_t> first)
+{
+    const auto firsts = checks_first_order(plans, first);
+    return firsts.empty() ? GreedyOptimizer::first_plan(plans) : firsts[0];
 }
 
 // Whether a property scan of more than few rows binds a variable
@@ -1316,16 +1331,26 @@ std::unique_ptr<PathBindingIter> PathBindingIterConstructor::plan_step(
         first_plan = few_first(plans);
     }
     auto scan = leapfrog_iter(plans, first_plan);
+    // whether the scan from the first node reads the first edge, plans[0], in its outermost loop
+    bool first_edge_outermost = false;
     if (scan == nullptr) {
         scan = checks_first(plans, first_plan)->get_binding_iter();
+        first_edge_outermost = checks_first_start(plans, first_plan) == 0;
     }
 
     // after an edge the pattern starts with that edge: a second plan has it bound and starts there
     std::unique_ptr<BindingIter> edge_join_iter;
+    // From a node, when the scan reads the first edge in its outermost loop, the first edge alone:
+    // its edges are those of that loop, in its order, and for each the rest of the scan is planned
+    // as the second plan plans it, with the same variables bound
+    std::unique_ptr<BindingIter> first_edge_iter;
     if (starts_with_edge && !first_edge_is_outer) {
         auto first_edge = pattern_vars[1];
         // visit(OpEdge) adds the plan of the first edge before any other plan of the pattern
         assert(plans[0]->get_vars().count(first_edge));
+        if (first_edge_outermost) {
+            first_edge_iter = plans[0]->get_binding_iter();
+        }
         for (auto& plan : plans) {
             plan->set_input_vars({ first_edge });
         }
@@ -1337,6 +1362,7 @@ std::unique_ptr<PathBindingIter> PathBindingIterConstructor::plan_step(
     linear_pattern_path->set_outer_vars(std::move(outer_vars));
     linear_pattern_path->set_off_path_vars(std::move(off_path_vars));
     linear_pattern_path->set_edge_join_iter(std::move(edge_join_iter));
+    linear_pattern_path->set_first_edge_iter(std::move(first_edge_iter));
     std::unique_ptr<PathBindingIter> step = std::move(linear_pattern_path);
     path_start = { one_node, one_node, false };
 
