@@ -1,0 +1,2 @@
+MATCH (x:N)<-[e]->(y:N)
+RETURN e.name, x.name, y.name

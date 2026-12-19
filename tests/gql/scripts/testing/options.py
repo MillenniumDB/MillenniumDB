@@ -42,6 +42,7 @@ LOGGING_LEVELS = {
 TEST_SUITES: list[str] = [
     "simple",
     "edges",
+    "edge_loops",
     "list",
     "order_by",
     "alias",
