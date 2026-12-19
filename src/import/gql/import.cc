@@ -501,11 +501,23 @@ void OnDiskImport::add_list_value_integer()
     lists_stack.top().push_back(ObjectId(integer));
 }
 
+void OnDiskImport::add_list_value_float()
+{
+    int64_t value = try_parse_float(lexer.str);
+    lists_stack.top().push_back(ObjectId(value));
+}
+
 void OnDiskImport::add_list_value_string()
 {
     normalize_string_literal();
     uint64_t str_id = get_str_id();
     lists_stack.top().push_back(ObjectId(str_id));
+}
+
+void OnDiskImport::add_list_value_datatype()
+{
+    // as in the MQL importer, an invalid value is a null element, with a warning
+    lists_stack.top().push_back(ObjectId(get_datatype_value_id()));
 }
 
 void OnDiskImport::save_node_list()
@@ -571,6 +583,14 @@ void OnDiskImport::print_error()
 {
     parsing_errors++;
     WARN("ERROR on line ", current_line);
+    // the rest of the line is skipped, and with it any list it was in
+    lists_stack = {};
+}
+
+void OnDiskImport::finish_wrong_line()
+{
+    print_error();
+    finish_line();
 }
 
 void OnDiskImport::try_save_node_label(uint64_t node_id, uint64_t label_id)
