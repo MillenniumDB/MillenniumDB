@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 
 #include "query/executor/binding_iter.h"
@@ -9,6 +10,7 @@
 #include "query/optimizer/plan/plan.h"
 #include "query/optimizer/property_graph_model/expr_read_collector.h"
 #include "query/optimizer/property_graph_model/pattern_route.h"
+#include "query/optimizer/property_graph_model/pattern_shape.h"
 #include "query/parser/expr/gql/expr.h"
 #include "query/parser/expr/gql/expr_property.h"
 #include "query/parser/op/gql/graph_pattern/path_mode.h"
@@ -73,9 +75,10 @@ private:
 
     // How the paths of tmp_path start, which the planner records as it builds it. one_node: its
     // leftmost fragment, through the left side of ExtendRight and the child of PathFilter, is the
-    // scan of one node, so the paths of one start come together, for PathsPerPair. one_node_source:
-    // the source that PatternAutomaton::from_tree takes from it, its leftmost fragment that is not
-    // an ExtendRight, is the scan of one node through its filters, for PatternSearch. 
+    // scan of one node, so the paths of one start come together, for PathsPerPair.
+    // one_node_source: its leftmost fragment that is not an ExtendRight is the scan of one node
+    // through its filters, for PatternSearch, whose source it may be (see plan_search). join: it is
+    // an ExtendRight, so that a filter over it is not over the scan of one node
     struct PathStart {
         bool one_node = false;
         bool one_node_source = false;
@@ -98,6 +101,19 @@ private:
     // The paths of path that meet the conditions, and path_start for them
     std::unique_ptr<PathBindingIter>
         filter_path(std::unique_ptr<PathBindingIter> path, const StepConditions& conditions);
+
+    // Plans each branch of a union with plan_branch, which gets its number: a branch sees the
+    // variables bound before the union, and what follows the union those of all its branches
+    void plan_union(size_t branches, const std::function<void(size_t)>& plan_branch);
+
+    // Plans what PatternSearch searches for a path pattern: its source, the first part of the path,
+    // in tmp_path, and the automaton of the rest, with its steps planned as the visits of the
+    // pattern plan them
+    PatternAutomaton plan_search(OpGraphPattern& op_graph_pattern);
+
+    // Plans the steps of a part of the path for plan_search, without the iterators that would join
+    // them, ExtendRight, UnionPath and Repetition, which the automaton takes the place of
+    void plan_steps(const PatternShape& shape, const PatternShape::Part& part, PatternAutomaton& automaton);
 
     bool is_first_iter = true;
     bool is_first_gp = true;
@@ -137,6 +153,11 @@ private:
     bool pattern_start_by_start = false;
     // of a WHERE on the linear pattern about to be visited, from visit(OpWhere)
     StepConditions linear_pattern_conditions;
+    // plan_search is planning the first linear pattern of the path: if visit(OpLinearPattern)
+    // splits it at its first node, the node is the source and the rest goes to split_rest, the
+    // first step of the search
+    bool planning_search_source = false;
+    std::unique_ptr<PathBindingIter> split_rest;
 
     std::vector<VarId> return_op_vars;
 

@@ -1,5 +1,6 @@
 #include "pattern_shape.h"
 
+#include "query/exceptions.h"
 #include "query/parser/op/gql/graph_pattern/op_basic_graph_pattern.h"
 #include "query/parser/op/gql/graph_pattern/op_edge.h"
 #include "query/parser/op/gql/graph_pattern/op_graph_pattern.h"
@@ -14,10 +15,41 @@ namespace GQL {
 namespace {
 using Part = PatternShape::Part;
 
+// The linear pattern that the planner splits: alone, or under a WHERE of its own
+OpLinearPattern* split_linear_pattern(Op& op)
+{
+    if (auto* where = dynamic_cast<OpWhere*>(&op)) {
+        return dynamic_cast<OpLinearPattern*>(where->op.get());
+    }
+    return dynamic_cast<OpLinearPattern*>(&op);
+}
+
+// The one linear pattern that op runs, through nested patterns, sequences of one part and WHEREs,
+// whose conditions it adds; null if op runs more
+OpLinearPattern* linear_pattern(Op& op, std::vector<Expr*>& conditions)
+{
+    if (auto* nested = dynamic_cast<OpGraphPattern*>(&op)) {
+        return linear_pattern(*nested->op, conditions);
+    }
+    if (auto* sequence = dynamic_cast<OpBasicGraphPattern*>(&op); sequence && sequence->patterns.size() == 1)
+    {
+        return linear_pattern(*sequence->patterns[0], conditions);
+    }
+    if (auto* where = dynamic_cast<OpWhere*>(&op)) {
+        for (auto& expr : where->exprs) {
+            conditions.push_back(expr.get());
+        }
+        return linear_pattern(*where->op, conditions);
+    }
+    return dynamic_cast<OpLinearPattern*>(&op);
+}
+
 // The planner builds a path pattern's iterators as its visits of OpBasicGraphPattern, OpPathUnion,
-// OpRepetition, OpWhere and OpLinearPattern do, and from_tree takes them apart. This follows both
-// on the logical pattern. A nested OpGraphPattern and a sequence of one part add no iterator. The
-// rewriter leaves no WHERE without conditions (RemoveEmptyFilter)
+// OpRepetition, OpWhere and OpLinearPattern do. This follows them on the logical pattern, but the
+// sequences, unions and quantifiers become positions and transitions of the automaton, down to its
+// steps: the linear patterns, the WHEREs and the body of each quantifier. A nested OpGraphPattern
+// and a sequence of one part add no iterator. The rewriter leaves no WHERE without conditions
+// (RemoveEmptyFilter)
 class Builder {
 public:
     Builder(PatternShape& shape, bool split) :
@@ -25,8 +57,7 @@ public:
         split(split)
     { }
 
-    // The first part of the path: the source, and the steps after it within that part. from_tree
-    // takes the leftmost fragment for the source; a quantifier first is a node scan and a loop
+    // The first part of the path: the source, and the steps after it within that part
     void first(Op& op)
     {
         if (auto* sequence = dynamic_cast<OpBasicGraphPattern*>(&op)) {
@@ -36,14 +67,13 @@ public:
             }
         } else if (auto* nested = dynamic_cast<OpGraphPattern*>(&op)) {
             first(*nested->op);
-        } else if (auto* repetition = dynamic_cast<OpRepetition*>(&op)) {
-            shape.source = PatternShape::Source::NEW_NODE;
-            shape.path.parts.push_back(part(*repetition));
+        } else if (dynamic_cast<OpRepetition*>(&op) != nullptr) {
+            throw LogicException("a GQL path pattern starts with a quantifier, with no node before it");
         } else if (split && split_linear_pattern(op) != nullptr) {
             // the conditions of a WHERE on it are divided between the first node and the rest
             // when the planner builds them
             shape.source = PatternShape::Source::FIRST_NODE;
-            shape.source_op = split_linear_pattern(op);
+            shape.source_op = &op;
             shape.path.parts.push_back(step(op, true));
         } else {
             // read whole: a linear pattern that is not split, a union, or a part under a WHERE
@@ -55,36 +85,6 @@ public:
 private:
     PatternShape& shape;
     const bool split;
-
-    // The linear pattern that the planner splits: alone, or under a WHERE of its own
-    static OpLinearPattern* split_linear_pattern(Op& op)
-    {
-        if (auto* where = dynamic_cast<OpWhere*>(&op)) {
-            return dynamic_cast<OpLinearPattern*>(where->op.get());
-        }
-        return dynamic_cast<OpLinearPattern*>(&op);
-    }
-
-    // The one linear pattern that op runs, through nested patterns, sequences of one part and
-    // WHEREs, whose conditions it adds; null if op runs more
-    static OpLinearPattern* linear_pattern(Op& op, std::vector<Expr*>& conditions)
-    {
-        if (auto* nested = dynamic_cast<OpGraphPattern*>(&op)) {
-            return linear_pattern(*nested->op, conditions);
-        }
-        if (auto* sequence = dynamic_cast<OpBasicGraphPattern*>(&op);
-            sequence && sequence->patterns.size() == 1)
-        {
-            return linear_pattern(*sequence->patterns[0], conditions);
-        }
-        if (auto* where = dynamic_cast<OpWhere*>(&op)) {
-            for (auto& expr : where->exprs) {
-                conditions.push_back(expr.get());
-            }
-            return linear_pattern(*where->op, conditions);
-        }
-        return dynamic_cast<OpLinearPattern*>(&op);
-    }
 
     Part part(Op& op)
     {
@@ -118,15 +118,9 @@ private:
 
     Part step(Op& op, bool after_first_node)
     {
-        PatternShape::Step step { &op, {}, after_first_node };
-        if (auto* linear = linear_pattern(op, step.conditions)) {
-            step.op = linear;
-        } else {
-            step.conditions.clear();
-        }
         Part res { Part::Kind::STEP };
         res.step = static_cast<int32_t>(shape.steps.size());
-        shape.steps.push_back(std::move(step));
+        shape.steps.push_back({ &op, after_first_node });
         return res;
     }
 };
@@ -136,7 +130,8 @@ struct Positions {
     uint32_t end;
 };
 
-// as from_tree compiles the iterators of a part
+// The positions of a part, with its transitions: a sequence goes from one part to the next, a union
+// to any of its branches, and a loop runs its body from its head as many times as it allows
 Positions compile(PatternAutomaton& automaton, const Part& part)
 {
     auto& transitions = automaton.transitions;
@@ -219,7 +214,7 @@ PatternShape PatternShape::of(OpGraphPattern& pattern, bool split)
 
 PatternAutomaton PatternShape::automaton() const
 {
-    // as from_tree chains the fragments after the source
+    // the parts after the source, one after another
     PatternAutomaton automaton;
     automaton.first_position = automaton.new_position();
     uint32_t position = automaton.first_position;
@@ -238,10 +233,7 @@ void PatternShape::print(std::ostream& os) const
     switch (source) {
     case Source::FIRST_NODE:
         os << "the first node of the ";
-        describe(os, source_op);
-        break;
-    case Source::NEW_NODE:
-        os << "a new node";
+        describe(os, split_linear_pattern(*source_op));
         break;
     case Source::PART:
         os << "the ";
@@ -252,13 +244,16 @@ void PatternShape::print(std::ostream& os) const
     os << ")\n";
     automaton().print(os, 2, false);
     for (size_t i = 0; i < steps.size(); i++) {
+        // a linear pattern with the conditions of the WHEREs on it, or the part
+        std::vector<Expr*> conditions;
+        const auto* linear = linear_pattern(*steps[i].op, conditions);
         os << "  step " << i << ": ";
-        describe(os, steps[i].op);
+        describe(os, linear != nullptr ? linear : steps[i].op);
         if (steps[i].after_first_node) {
             os << ", after its first node";
         }
-        if (!steps[i].conditions.empty()) {
-            os << ", conditions: " << steps[i].conditions.size();
+        if (linear != nullptr && !conditions.empty()) {
+            os << ", conditions: " << conditions.size();
         }
         os << "\n";
     }
