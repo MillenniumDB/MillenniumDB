@@ -1,0 +1,2 @@
+MATCH COLLAPSE ANY SHORTEST (a:Vars) ( -[x]->(m)-[y]-> WHERE x.ts < y.ts )+ (b)
+RETURN a.name, b.name, x, y, m
