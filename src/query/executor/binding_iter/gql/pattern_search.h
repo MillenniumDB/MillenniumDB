@@ -233,7 +233,8 @@ private:
     // in the order the step returns it, so the search and its answers are the same.
     //
     // Only where the values that the pieces of a node read are of one kind, which the comparison of
-    // the operators orders without an error (range_kind in pattern_search.cc), where the value of
+    // the operators orders without an error (range_kind in pattern_search.cc), or integers and
+    // floats that it compares exactly (INTS_AND_FLOATS there), where the value of
     // the edge compares with them, and where a node has at least RANGE_MIN pieces: a smaller node
     // is cheap to read for each edge.
     struct RangeStep {
@@ -246,17 +247,24 @@ private:
     };
     std::vector<std::optional<RangeStep>> range_steps;
 
+    // A piece that a range step can add at a node. Its first element is the edge it was read after,
+    // which an edge that takes it replaces, so only the elements after it are kept, as push keeps
+    // a state's, in the words of its node: a busy node keeps one candidate for each of its pieces,
+    // for each step that reads it, for as long as the search runs for a row of the parent
     struct Candidate {
         ObjectId value;
         uint32_t order; // in which the step returned it
-        PathBinding piece; // its first element is the edge it was read after
+        uint32_t layout; // of the piece, as layout_of gave it
+        uint32_t words; // where its elements after the first start in the words of its node
     };
-    // what a range step can add at a node: ranged if the node is busy and its values of one kind,
-    // and then sorted by value; otherwise the step is run as it is for each edge into the node
+    // what a range step can add at a node: ranged if the node is busy and its values of one kind, or
+    // integers and floats, and then sorted by value; otherwise the step is run as it is for each edge
+    // into the node
     struct Candidates {
         bool ranged = false;
         uint64_t kind = 0; // of the values
         std::vector<Candidate> sorted;
+        std::vector<uint64_t> words; // the elements of their pieces after the first
     };
     struct NodeStep {
         int32_t step;
@@ -343,6 +351,10 @@ private:
     // the layout of a piece that a step (or the source, after the steps) returned
     uint32_t layout_of(const PathBinding& piece, size_t step);
     PathElement element_at(uint64_t word, const ElementLayout& layout) const;
+    // an element as words keeps it from word on, and an element added to words
+    static PathElement
+        element_in(const std::vector<uint64_t>& words, uint64_t word, const ElementLayout& layout);
+    static void append_element(std::vector<uint64_t>& words, const PathElement& element, bool extras);
     // the element at which the path of a state ends, and its key
     PathElement element_of(uint32_t index) const;
     Key key_of_state(uint32_t index) const;
@@ -355,6 +367,17 @@ private:
     // Runs a range step after an edge, and gives take the pieces to push, in the step's order
     template<typename Take>
     void expand_range(int32_t step_index, const PathElement& edge, const Taken& by, Take&& take);
+    // a piece of a range step kept as a candidate, and the piece of a candidate after an edge
+    Candidate keep(
+        const PathBinding& piece,
+        size_t step,
+        ObjectId value,
+        uint32_t order,
+        std::vector<uint64_t>& words
+    );
+    PathBinding
+        piece_of(const Candidate& candidate, const std::vector<uint64_t>& words, const PathElement& edge)
+            const;
     std::unique_ptr<PathBinding> build(uint32_t index) const;
 };
 } // namespace GQL

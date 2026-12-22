@@ -167,14 +167,53 @@ uint64_t range_kind(ObjectId value)
     }
 }
 
+// The kind of a node whose values are integers and floats, which no one value has. The operators
+// compare an integer with a float as two floats (Conversions::calculate_optype), which is exact for
+// an integer within FLOAT_EXACT of zero: such integers and floats compare as their values do, in one
+// order. A node with an integer beyond that is not of this kind, nor ranged: two of its integers
+// could equal one float and not each other, and no order would give the operators' answers
+constexpr uint64_t INTS_AND_FLOATS = 2;
+constexpr int64_t FLOAT_EXACT = int64_t { 1 } << 24;
+
+bool is_number(uint64_t kind)
+{
+    return kind == ObjectId::MASK_INT || kind == ObjectId::MASK_FLOAT || kind == INTS_AND_FLOATS;
+}
+
+// Whether a value compares with a float as its own value does: any value but an integer beyond FLOAT_EXACT
+bool exact_as_float(ObjectId value)
+{
+    if (value.get_sub_type() != ObjectId::MASK_INT) {
+        return true;
+    }
+    const int64_t i = Conversions::unpack_int(value);
+    return -FLOAT_EXACT <= i && i <= FLOAT_EXACT;
+}
+
+// The kind of the values read so far (UINT64_MAX before the first) with one more of value_kind: the
+// same kind, integers and floats, or else 0
+uint64_t joined_kind(uint64_t kind, uint64_t value_kind)
+{
+    if (kind == UINT64_MAX || kind == value_kind) {
+        return value_kind;
+    }
+    return is_number(kind) && is_number(value_kind) ? INTS_AND_FLOATS : 0;
+}
+
 // Whether a value of own_kind compares with the values of kind as their order says: of the same
 // kind, or a number with numbers, which the comparison converts in an order-keeping way
 bool ranks_with(uint64_t own_kind, uint64_t kind)
 {
-    const auto number = [](uint64_t k) {
-        return k == ObjectId::MASK_INT || k == ObjectId::MASK_FLOAT;
-    };
-    return own_kind != 0 && (own_kind == kind || (number(own_kind) && number(kind)));
+    return own_kind != 0 && (own_kind == kind || (is_number(own_kind) && is_number(kind)));
+}
+
+// Whether the value of an edge compares with the values of a node of kind as their order says. At a
+// node of integers and floats an integer beyond FLOAT_EXACT does not: it compares with the node's
+// integers as itself and with its floats as the float it rounds to, so it can be above an integer and
+// not above a float of the same value
+bool ranks_at(ObjectId own, uint64_t kind)
+{
+    return ranks_with(range_kind(own), kind) && (kind != INTS_AND_FLOATS || exact_as_float(own));
 }
 } // namespace
 
@@ -402,14 +441,30 @@ uint32_t PatternSearch::layout_of(const PathBinding& piece, size_t step)
 
 PathElement PatternSearch::element_at(uint64_t word, const ElementLayout& layout) const
 {
-    PathElement element { ObjectId(piece_words[word]) };
+    return element_in(piece_words, word, layout);
+}
+
+PathElement
+    PatternSearch::element_in(const std::vector<uint64_t>& words, uint64_t word, const ElementLayout& layout)
+{
+    PathElement element { ObjectId(words[word]) };
     element.is_edge = layout.is_edge;
     if (layout.extras) {
-        element.direction = ObjectId(piece_words[word + 1]);
-        element.from = ObjectId(piece_words[word + 2]);
-        element.to = ObjectId(piece_words[word + 3]);
+        element.direction = ObjectId(words[word + 1]);
+        element.from = ObjectId(words[word + 2]);
+        element.to = ObjectId(words[word + 3]);
     }
     return element;
+}
+
+void PatternSearch::append_element(std::vector<uint64_t>& words, const PathElement& element, bool extras)
+{
+    words.push_back(element.id.id);
+    if (extras) {
+        words.push_back(element.direction.id);
+        words.push_back(element.from.id);
+        words.push_back(element.to.id);
+    }
 }
 
 PathElement PatternSearch::element_of(uint32_t index) const
@@ -467,13 +522,7 @@ void PatternSearch::push(const Arrival& arrival, const PathBinding* piece, size_
         state.piece = piece_words.size();
         const Layout& layout = layouts[state.layout];
         for (size_t i = 0; i < piece->elements.size(); i++) {
-            const PathElement& element = piece->elements[i].element;
-            piece_words.push_back(element.id.id);
-            if (layout.elements[i].extras) {
-                piece_words.push_back(element.direction.id);
-                piece_words.push_back(element.from.id);
-                piece_words.push_back(element.to.id);
-            }
+            append_element(piece_words, piece->elements[i].element, layout.elements[i].extras);
         }
     }
     const auto index = static_cast<uint32_t>(states.size());
@@ -769,8 +818,12 @@ void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, co
     // them. For a later edge: its first piece, which shows that the edge meets its own conditions
     ObjectId own_value = ObjectId::get_null();
     std::vector<Candidate> read;
-    // the kind of the values read while they are of one, else 0
+    // the elements of their pieces after the first
+    std::vector<uint64_t> words;
+    // the kind of the values read while they are of one, or integers and floats, else 0
     uint64_t kind = UINT64_MAX;
+    // whether every value read compares with a float as itself
+    bool exact = true;
     uint32_t pieces = 0;
     range.filter->skip_condition(range.comparison);
     step.set_left_boundary(edge);
@@ -785,9 +838,9 @@ void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, co
         const bool passes = Conversions::to_boolean(comparison.eval(*parent_binding)).is_true();
         // a null is above and below nothing: no edge takes it
         if (!value.is_null()) {
-            const uint64_t value_kind = range_kind(value);
-            kind = kind == UINT64_MAX || kind == value_kind ? value_kind : 0;
-            read.push_back({ value, pieces, passes ? *piece : std::move(*piece) });
+            kind = joined_kind(kind, range_kind(value));
+            exact = exact && exact_as_float(value);
+            read.push_back(keep(*piece, step_index, value, pieces, words));
         }
         if (passes) {
             take(std::move(*piece));
@@ -799,6 +852,9 @@ void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, co
         return;
     }
     if (first_edge) {
+        if (kind == INTS_AND_FLOATS && !exact) {
+            kind = 0;
+        }
         Candidates& added = candidates[at];
         added.ranged = kind != 0 && read.size() >= RANGE_MIN;
         if (!added.ranged) {
@@ -815,16 +871,20 @@ void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, co
                 return Comparisons::compare_null_first(a.value, b.value) < 0;
             });
         }
+        // kept at their size: a node is read once
+        read.shrink_to_fit();
+        words.shrink_to_fit();
         added.sorted = std::move(read);
+        added.words = std::move(words);
         added.kind = kind;
         // what the edge took, as the step returned it
-        if (ranks_with(range_kind(own_value), kind)) {
+        if (ranks_at(own_value, kind)) {
             const auto [from, to] = allowed(added.sorted, kind, own_value);
             taken[by] = range.after ? from : to;
         }
         return;
     }
-    if (!ranks_with(range_kind(own_value), found->second.kind)) {
+    if (!ranks_at(own_value, found->second.kind)) {
         run_as_is();
         return;
     }
@@ -853,10 +913,46 @@ void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, co
         return sorted[a].order < sorted[b].order;
     });
     for (const auto i : picked) {
-        PathBinding piece = sorted[i].piece;
-        piece.elements.front().element = edge;
-        take(std::move(piece));
+        take(piece_of(sorted[i], found->second.words, edge));
     }
+}
+
+PatternSearch::Candidate PatternSearch::keep(
+    const PathBinding& piece,
+    size_t step,
+    ObjectId value,
+    uint32_t order,
+    std::vector<uint64_t>& words
+)
+{
+    // a range step's pattern starts with the edge it follows, which an edge that takes the piece
+    // replaces: the elements after it are kept
+    assert(!piece.elements.empty() && piece.elements.front().element.is_edge);
+    const uint32_t layout = layout_of(piece, step);
+    const Candidate candidate { value, order, layout, static_cast<uint32_t>(words.size()) };
+    for (size_t i = 1; i < piece.elements.size(); i++) {
+        append_element(words, piece.elements[i].element, layouts[layout].elements[i].extras);
+    }
+    return candidate;
+}
+
+PathBinding PatternSearch::piece_of(
+    const Candidate& candidate,
+    const std::vector<uint64_t>& words,
+    const PathElement& edge
+) const
+{
+    const Layout& layout = layouts[candidate.layout];
+    PathBinding piece;
+    piece.elements.reserve(layout.elements.size());
+    piece.elements.push_back({ edge, layout.elements[0].vars });
+    uint64_t word = candidate.words;
+    for (size_t i = 1; i < layout.elements.size(); i++) {
+        const ElementLayout& element = layout.elements[i];
+        piece.elements.push_back({ element_in(words, word, element), element.vars });
+        word += element.extras ? 4 : 1;
+    }
+    return piece;
 }
 
 std::unique_ptr<PathBinding> PatternSearch::build(uint32_t index) const
