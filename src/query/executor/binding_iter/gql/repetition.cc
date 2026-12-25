@@ -10,22 +10,27 @@ Repetition::Repetition(
     std::optional<uint64_t> upper,
     GQL::PathMode::Restrictor restrictor,
     bool once,
-    uint64_t kept
+    uint64_t kept,
+    bool fewest_edges
 ) :
     child_iter(std::move(child_iter)),
     lower(lower),
     // no cap: with a restrictor no edge or no node repeats, and an iteration that adds nothing goes
     // no further; without one, the search goes on from an element only from the first paths that
-    // reach it
+    // reach it, or from a path with fewer edges than every path before it (fewest_edges)
     upper(upper.value_or(UINT64_MAX)),
     restrictor(restrictor),
     restricted(restrictor != GQL::PathMode::DEFAULT),
     once(restricted && once),
     kept(kept),
-    distinct(!restricted && kept > 1 && !once)
+    distinct(!restricted && kept > 1 && !once),
+    fewest_edges(!restricted && fewest_edges),
+    shortest_first(this->fewest_edges && this->upper == UINT64_MAX)
 {
     // every walk is only asked for under an upper bound: CheckUnboundedRepetition rejects the rest
     assert(restrictor != GQL::PathMode::WALK || upper.has_value());
+    // the shorter path takes the place of the one path that went on from the element
+    assert(!this->fewest_edges || kept == 1);
 }
 
 void Repetition::begin(Binding& binding)
@@ -35,7 +40,7 @@ void Repetition::begin(Binding& binding)
 
     // no search until a boundary is set: one that was left unfinished must not go on
     pending = false;
-    queue = {};
+    queue.clear();
     return_zero_length = false;
 }
 
@@ -45,14 +50,14 @@ void Repetition::start_search()
     reached.clear();
     visited_paths.clear();
     iterations_from_path.clear();
-    queue = {};
+    queue.clear();
     return_zero_length = lower == 0;
 
     // zero iterations: the path that only has the boundary, without variables
     PathBinding start_list;
     start_list.elements.push_back({ parent_boundary, {} });
-    queue.push_back({ start_list, 0 });
-    reached[{ parent_boundary, 0 }] = 1;
+    queue[0].push_back({ start_list, 0 });
+    reached[{ parent_boundary, 0 }] = { 1, 1 };
     visited_paths.insert({ start_list, 0 });
 }
 
@@ -81,14 +86,21 @@ std::unique_ptr<PathBinding> Repetition::add_iteration(const PathBinding& iterat
 {
     // Without a path mode (ANY and the other selectors) the search only goes on from the first paths
     // that reach an element: the first, or as many as SHORTEST k or ANY k keep of a pair (kept).
+    // Under ANY SHORTEST and SHORTEST 1 it also goes on from a later path that reaches the element
+    // with fewer edges (fewest_edges).
     // Below the lower bound the number of iterations counts too: a path that is too short does not
     // rule out a longer one.
     // A path mode goes on from each path instead, the first time it is reached, if it keeps to it:
     // WALK from every walk.
     const uint64_t repetitions = cur_repetitions + 1;
     if (!restricted) {
-        auto& paths = reached[{ iteration.end_element(), std::min(repetitions, lower) }];
-        if (paths == kept) {
+        auto& at = reached[{ iteration.end_element(), std::min(repetitions, lower) }];
+        // the elements of the new path, as concat joins it: an element that both parts have is one
+        const bool joined = cur_list.end_element().is_edge == iteration.elements.front().element.is_edge;
+        const uint64_t size = cur_list.elements.size() + iteration.elements.size() - joined;
+        // the paths to an element start and end alike, so fewer elements are fewer edges
+        const bool shorter = fewest_edges && size < at.size;
+        if (at.paths == kept && !shorter) {
             return nullptr;
         }
         // Each iteration adds as many edges (PatternRoute::by_element), so the two ways in which
@@ -97,7 +109,8 @@ std::unique_ptr<PathBinding> Repetition::add_iteration(const PathBinding& iterat
         if (distinct && !iterations_from_path.insert(iteration.without_internal_vars()).second) {
             return nullptr;
         }
-        paths++;
+        at.paths = std::min(at.paths + 1, kept);
+        at.size = size;
     }
 
     auto path = cur_list.clone();
@@ -124,7 +137,7 @@ std::unique_ptr<PathBinding> Repetition::add_iteration(const PathBinding& iterat
     }
 
     if (repetitions < upper) {
-        queue.push_back({ *path, repetitions });
+        queue[shortest_first ? path->elements.size() : 0].push_back({ *path, repetitions });
     }
     if (lower <= repetitions && repetitions <= upper) {
         return path;
@@ -137,7 +150,7 @@ std::unique_ptr<PathBinding> Repetition::next()
     if (return_zero_length) {
         return_zero_length = false;
         child_iter->assign_empty();
-        return std::make_unique<PathBinding>(queue.front().first);
+        return std::make_unique<PathBinding>(queue[0].front().first);
     }
 
     // if a node did not visit all its neighbors in the previous call, it continues the visitation
@@ -155,16 +168,30 @@ std::unique_ptr<PathBinding> Repetition::next()
     pending = false;
 
     while (!queue.empty()) {
+        auto& paths = queue.begin()->second;
+        if (paths.empty()) {
+            queue.erase(queue.begin());
+            continue;
+        }
         // with once, the newest path goes on first, so the queue holds a few paths per iteration
-        auto& [list, repetitions] = once ? queue.back() : queue.front();
+        auto& [list, repetitions] = once ? paths.back() : paths.front();
         cur_list = std::move(list);
         cur_repetitions = repetitions;
         if (once) {
-            queue.pop_back();
+            paths.pop_back();
         } else {
-            queue.pop_front();
+            paths.pop_front();
         }
         iterations_from_path.clear();
+
+        // a shorter path to the element went on before this one, and with no upper bound whatever
+        // goes on from this path goes on from that one too, with fewer edges
+        if (shortest_first) {
+            const auto& at = reached.at({ cur_list.end_element(), std::min(cur_repetitions, lower) });
+            if (cur_list.elements.size() > at.size) {
+                continue;
+            }
+        }
 
         child_iter->set_left_boundary(cur_list.end_element());
 
@@ -205,6 +232,7 @@ void Repetition::print(std::ostream& os, int indent, bool stats)
     if (!restricted && kept != 1) {
         os << ", kept: " << kept << (distinct ? ", distinct" : "");
     }
+    os << (fewest_edges ? ", fewest edges" : "");
     os << ")\n";
     child_iter->print(os, indent + 2, stats);
 }

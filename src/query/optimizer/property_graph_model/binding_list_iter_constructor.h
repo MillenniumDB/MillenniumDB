@@ -128,6 +128,8 @@ private:
     bool union_or_quantifier = false;
     // without a restrictor, how many of the paths that reach an element each quantifier goes on from
     uint64_t kept_per_element = 1;
+    // and whether it also goes on from a later path that reaches an element with fewer edges
+    bool fewest_edges_per_element = false;
 
     // ANY, ANY SHORTEST and SHORTEST 1 return one path for each first and last element of the path.
     // PatternSearch finds them where PatternRoute says so. The iterators list the paths of any

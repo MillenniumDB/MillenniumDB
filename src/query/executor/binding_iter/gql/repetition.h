@@ -17,7 +17,8 @@ public:
         std::optional<uint64_t> upper,
         GQL::PathMode::Restrictor restrictor = GQL::PathMode::DEFAULT,
         bool once = false,
-        uint64_t kept = 1
+        uint64_t kept = 1,
+        bool fewest_edges = false
     );
 
     void begin(Binding& binding) override;
@@ -37,14 +38,20 @@ private:
     std::unique_ptr<PathBindingIter> child_iter;
 
     bool pending = false;
-    // the elements reached, each with its number of iterations capped at the lower bound, and how
-    // many paths went on from it
-    std::map<std::pair<PathElement, uint64_t>, uint64_t> reached;
+    // how many paths to an element go on, and how many elements the last of them has
+    struct Reached {
+        uint64_t paths = 0;
+        uint64_t size = 0;
+    };
+    // the elements reached, each with its number of iterations capped at the lower bound
+    std::map<std::pair<PathElement, uint64_t>, Reached> reached;
     // with a restrictor and not once, the paths reached instead
     std::set<std::pair<PathBinding, uint64_t>> visited_paths;
     // when distinct, iterations that went on from cur_list, without variables of anonymous elements
     std::set<PathBinding> iterations_from_path;
-    std::deque<std::pair<PathBinding, uint64_t>> queue;
+    // the paths to go on from, each with its number of iterations. With shortest_first they are
+    // under their number of elements, and else all under 0
+    std::map<uint64_t, std::deque<std::pair<PathBinding, uint64_t>>> queue;
     uint64_t cur_repetitions = 0;
     PathBinding cur_list;
 
@@ -66,6 +73,14 @@ private:
     // match one path in two ways, as an edge with two labels matches both branches of a union.
     // GPML counts the path once (PathsPerPair), so the second way does not take one of the k
     const bool distinct;
+    // Without a restrictor, under ANY SHORTEST and SHORTEST 1: a path that reaches an element with
+    // fewer edges than those before it goes on too. The first path to reach an element has the
+    // fewest iterations, and an iteration can add more edges than another
+    const bool fewest_edges;
+    // With fewest_edges and no upper bound: the shortest path goes on first, so only one goes on
+    // from each element. Under an upper bound the paths go on in the order of their iterations, and
+    // the longer ones too: they may have more iterations left than a shorter one
+    const bool shortest_first;
 
     // set when a search starts, as a Repetition may be asked for a result before it has a boundary
     bool return_zero_length = false;
