@@ -793,6 +793,10 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
             restrictor = PathMode::WALK;
         }
         kept_per_element = pattern_route.by_element ? mode.path_count : 1;
+        // ANY SHORTEST and SHORTEST 1 keep the path of the fewest edges of each pair, so a quantifier
+        // also goes on from a path that reaches an element with fewer edges than those before it.
+        // Where the search takes the pattern this is for the quantifiers inside its steps
+        fewest_edges_per_element = one_per_pair && mode.selector != PathMode::ANY;
 
         PatternAutomaton automaton;
         if (pattern_route.search) {
@@ -997,7 +1001,8 @@ void PathBindingIterConstructor::visit(OpRepetition& op_repetition)
             op_repetition.upper,
             restrictor,
             !union_or_quantifier,
-            kept_per_element
+            kept_per_element,
+            fewest_edges_per_element
         );
         tmp_path = std::make_unique<ExtendRight>(std::move(node_list_iter), std::move(tmp_path));
         path_start = { true, true, true };
@@ -1011,7 +1016,8 @@ void PathBindingIterConstructor::visit(OpRepetition& op_repetition)
             op_repetition.upper,
             restrictor,
             !union_or_quantifier,
-            kept_per_element
+            kept_per_element,
+            fewest_edges_per_element
         );
         path_start = {};
     }
