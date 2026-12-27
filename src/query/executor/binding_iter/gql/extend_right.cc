@@ -55,9 +55,7 @@ std::unique_ptr<PathBinding> ExtendRight::next()
     while (left_has_value) {
         right_list = right->next();
         if (right_list != nullptr) {
-            auto final_list = left_list->clone();
-            final_list->concat(*right_list);
-            return final_list;
+            return left_list->joined(*right_list);
         } else {
             left_list = left->next();
             left_has_value = left_list != nullptr;

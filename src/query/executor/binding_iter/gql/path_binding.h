@@ -1,9 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <cassert>
 #include <memory>
 #include <ostream>
-#include <set>
 #include <tuple>
 #include <vector>
 
@@ -61,9 +61,36 @@ public:
     // Whether an edge occurs twice, either way round. An edge that concat joins occurs once.
     bool repeats_edge() const
     {
-        std::set<ObjectId> edges;
+        Ids edges;
         for (auto& bound : elements) {
-            if (bound.element.is_edge && !edges.insert(bound.element.id).second) {
+            if (bound.element.is_edge) {
+                edges.push_back(bound.element.id);
+            }
+        }
+        return repeats(edges);
+    }
+
+    // Whether an edge would occur twice once other is concatenated, given that none does on this
+    // path: only the edges that other adds are tested, against this path and one another. An edge
+    // that concat joins is not added.
+    bool repeats_edge_with(const PathBinding& other) const
+    {
+        const auto occurs = [](ObjectId edge, auto first, auto last) {
+            return std::any_of(first, last, [&](const BoundElement& bound) {
+                return bound.element.is_edge && bound.element.id == edge;
+            });
+        };
+        auto first = other.elements.begin();
+        if (!elements.empty() && elements.back().element.is_edge && first != other.elements.end()
+            && first->element.is_edge)
+        {
+            ++first;
+        }
+        for (auto it = first; it != other.elements.end(); ++it) {
+            const ObjectId edge = it->element.id;
+            if (it->element.is_edge
+                && (occurs(edge, first, it) || occurs(edge, elements.begin(), elements.end())))
+            {
                 return true;
             }
         }
@@ -79,7 +106,7 @@ public:
         if (elements.empty()) {
             return false;
         }
-        std::vector<ObjectId> path_nodes;
+        Ids path_nodes;
         if (elements.front().element.is_edge) {
             path_nodes.push_back(elements.front().element.start_node());
         }
@@ -92,16 +119,10 @@ public:
             path_nodes.push_back(elements.back().element.end_node());
         }
 
-        std::set<ObjectId> seen;
-        for (size_t i = 0; i < path_nodes.size(); i++) {
-            if (seen.insert(path_nodes[i]).second) {
-                continue;
-            }
-            if (!closing_allowed || i + 1 < path_nodes.size() || path_nodes[i] != path_nodes[0]) {
-                return true;
-            }
+        if (closing_allowed && path_nodes.front() == path_nodes.back()) {
+            path_nodes.pop_back();
         }
-        return false;
+        return repeats(path_nodes);
     }
 
     // Whether the path breaks the restrictor: TRAIL repeats no edge, ACYCLIC no node, and SIMPLE no
@@ -206,6 +227,16 @@ public:
         return std::make_unique<PathBinding>(*this);
     }
 
+    // This path with other concatenated, in one allocation
+    std::unique_ptr<PathBinding> joined(const PathBinding& other) const
+    {
+        auto path = std::make_unique<PathBinding>();
+        path->elements.reserve(elements.size() + other.elements.size());
+        path->elements.assign(elements.begin(), elements.end());
+        path->concat(other);
+        return path;
+    }
+
     void debug_print(std::ostream& os) const
     {
         if (elements.empty()) {
@@ -240,6 +271,17 @@ public:
             }
             os << ":" << element.id << close;
         }
+    }
+
+private:
+    // The ids of a path's edges or nodes. Up to 64 take no allocation
+    using Ids = boost::container::small_vector<ObjectId, 64>;
+
+    // Whether an id occurs twice. It sorts the ids: a set would allocate each of them
+    static bool repeats(Ids& ids)
+    {
+        std::sort(ids.begin(), ids.end());
+        return std::adjacent_find(ids.begin(), ids.end()) != ids.end();
     }
 };
 

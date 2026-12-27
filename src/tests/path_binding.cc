@@ -16,6 +16,7 @@ const ObjectId dir_undirected(ObjectId::DIRECTION_UNDIRECTED);
 const PathElement n1 = PathElement::node(ObjectId(11));
 const PathElement n2 = PathElement::node(ObjectId(12));
 const PathElement e1 = PathElement::edge(ObjectId(21), dir_right, n1.id, n2.id);
+const PathElement e1_back = PathElement::edge(e1.id, dir_left, n2.id, n1.id);
 
 // The variables are printed as the letters a, b, x and y
 const VarId a(0);
@@ -100,6 +101,31 @@ bool empty_path()
     return error;
 }
 
+// Whether the check of the edges that other adds to res is wrong
+bool wrong_repeat(const PathBinding& res, const PathBinding& other, bool expected)
+{
+    if (res.repeats_edge_with(other) != expected) {
+        std::cerr << to_string(res) << " · " << to_string(other) << ": expected "
+                  << (expected ? "a repeated edge" : "no repeated edge") << "\n";
+        return true;
+    }
+    return false;
+}
+
+// The edges that a path adds to a trail repeat one of the trail, or one another, either way round
+bool added_edges()
+{
+    const auto trail = path({ n1, e1, n2 }, { a, x, b });
+
+    bool error = wrong_repeat(trail, path({ n2, e1_back, n1 }, { b, y, a }), true);
+    error |= wrong_repeat(path({ n1 }, { a }), path({ e1, n2, e1_back, n1 }, { x, b, y, a }), true);
+    // the edge at which the two are joined is not added
+    error |= wrong_repeat(path({ n1, e1 }, { a, x }), path({ e1, n2 }, { y, b }), false);
+    // but an edge taken back over it is a repeat
+    error |= wrong_repeat(path({ n1, e1 }, { a, x }), path({ e1, n2, e1_back, n1 }, { y, b, x, a }), true);
+    return error;
+}
+
 // Returns true, and says which check it was, if the condition does not hold
 bool fails(bool condition, const std::string& check)
 {
@@ -140,6 +166,7 @@ int main()
     tests.push_back(&node_edge);
     tests.push_back(&same_variable);
     tests.push_back(&empty_path);
+    tests.push_back(&added_edges);
     tests.push_back(&path_element);
 
     auto error = false;
