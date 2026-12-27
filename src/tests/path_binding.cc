@@ -87,6 +87,28 @@ bool same_variable()
     return differs("same variable", res, "n1{a} e1{x} n2{b}");
 }
 
+// (y:n1) · (b:n1) · (x:n1) · (a:n1): the variables of an element are in order, however many it has
+bool variable_order()
+{
+    auto res = path({ n1 }, { y });
+    for (auto var : { b, x, a }) {
+        res.concat(path({ n1 }, { var }));
+    }
+
+    // two sets of three that differ in their third variable are two sets
+    auto first = path({ n1 }, { a });
+    first.concat(path({ n1 }, { b }));
+    auto second = first;
+    first.concat(path({ n1 }, { x }));
+    second.concat(path({ n1 }, { y }));
+    if (first == second) {
+        std::cerr << "variable order: n1{a,b,x} equals n1{a,b,y}\n";
+        return true;
+    }
+
+    return differs("variable order", res, "n1{a,b,x,y}");
+}
+
 // The empty path is the identity
 bool empty_path()
 {
@@ -160,11 +182,15 @@ bool path_element()
 
 int main()
 {
+    QueryContext ctx;
+    QueryContext::set_query_ctx(&ctx);
+
     std::vector<TestFunction*> tests;
 
     tests.push_back(&edge_edge);
     tests.push_back(&node_edge);
     tests.push_back(&same_variable);
+    tests.push_back(&variable_order);
     tests.push_back(&empty_path);
     tests.push_back(&added_edges);
     tests.push_back(&path_element);

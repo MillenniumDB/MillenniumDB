@@ -106,7 +106,7 @@ private:
     struct ElementLayout {
         bool is_edge;
         bool extras; // whether its direction and ends are stored: an edge's are, a node has none
-        boost::container::small_flat_set<VarId, 2> vars;
+        BoundVars vars;
     };
     struct Layout {
         std::vector<ElementLayout> elements;

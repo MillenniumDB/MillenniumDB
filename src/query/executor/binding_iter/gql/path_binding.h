@@ -7,9 +7,9 @@
 #include <tuple>
 #include <vector>
 
-#include <boost/container/flat_set.hpp>
 #include <boost/container/small_vector.hpp>
 
+#include "bound_vars.h"
 #include "path_element.h"
 #include "query/parser/op/gql/graph_pattern/path_mode.h"
 #include "query/query_context.h"
@@ -25,8 +25,7 @@ public:
     // An element of the path and the variables of the pattern that are bound to it
     struct BoundElement {
         PathElement element;
-        // Up to two variables fit in the element, so copying a path allocates nothing for them
-        boost::container::small_flat_set<VarId, 2> vars;
+        BoundVars vars;
 
         bool operator<(const BoundElement& other) const
         {
@@ -146,9 +145,13 @@ public:
     {
         PathBinding res = *this;
         for (auto& bound : res.elements) {
-            for (auto it = bound.vars.begin(); it != bound.vars.end();) {
-                it = get_query_ctx().is_internal(*it) ? bound.vars.erase(it) : it + 1;
+            BoundVars named;
+            for (auto var : bound.vars) {
+                if (!get_query_ctx().is_internal(var)) {
+                    named.insert(var);
+                }
             }
+            bound.vars = named;
         }
         return res;
     }
@@ -185,10 +188,7 @@ public:
         // nodes and edges alternate, and an edge starts and ends at the nodes next to it
         assert(elements.empty() || elements.back().element.is_edge != element.is_edge);
         assert(elements.empty() || elements.back().element.end_node() == element.start_node());
-        // the variable is inserted as it is: built from a list, the set would sort it
-        auto& bound = elements.emplace_back();
-        bound.element = element;
-        bound.vars.insert(var);
+        elements.push_back({ element, BoundVars(var) });
     }
 
     // Concatenates other to the right of this path. The last element of this path and the first

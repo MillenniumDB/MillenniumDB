@@ -86,6 +86,10 @@ public:
     // GQL: the edge variable of which a hidden node variable is an end
     std::map<VarId, VarId> endpoint_edges;
 
+    // GQL: the sets of more than two variables bound to one element of a path, each kept once
+    // (BoundVars). There are few, as they come from the pattern and not from the graph
+    std::set<std::vector<VarId>> larger_bound_vars;
+
     QueryContext()
     {
         buffer1 = new char[StringManager::MAX_STRING_SIZE];
@@ -116,6 +120,7 @@ public:
         var_ctx.var_map.clear();
         edge_endpoints.clear();
         endpoint_edges.clear();
+        larger_bound_vars.clear();
 
         const auto start = std::chrono::system_clock::now();
         thread_info.interruption_requested = false;
