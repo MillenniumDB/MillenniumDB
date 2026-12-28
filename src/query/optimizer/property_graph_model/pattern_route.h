@@ -37,7 +37,8 @@ struct PatternRoute {
     // selector keeps some paths of each pair from those listed and every quantifier has an upper
     // bound. Else a quantifier goes on from an element only from the first paths that reach it
     // (see by_element), those with the fewest iterations, which are not always those with the
-    // fewest edges
+    // fewest edges. Under ANY SHORTEST and SHORTEST 1 it also goes on from a later path that
+    // reaches the element with fewer edges (Repetition)
     bool walks = false;
 
     // Over walks with an unbounded quantifier, SHORTEST k and ANY k choose from the first k walks

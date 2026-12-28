@@ -1,0 +1,2 @@
+MATCH p = ANY SHORTEST (a {name:"q"}) ((-[]->){0,1})+ (m {name:"z"}) (-[]->)* (m)
+RETURN p
