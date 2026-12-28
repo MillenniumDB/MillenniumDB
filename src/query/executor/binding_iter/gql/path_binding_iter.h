@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <set>
 
 #include "growing_path.h"
 #include "path_binding.h"
@@ -45,6 +46,13 @@ public:
                 return true;
             }
         }
+        return false;
+    }
+
+    // Whether what the iterator lists depends on its left boundary alone, and on no variable that is
+    // bound before it. It adds its own variables to vars
+    virtual bool depends_on_boundary_alone(std::set<VarId>&) const
+    {
         return false;
     }
 

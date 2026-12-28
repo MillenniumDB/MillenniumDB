@@ -24,6 +24,11 @@ public:
     // Variables of the pattern that are bound before it: assign_nulls leaves them alone
     void set_outer_vars(std::set<VarId>&& vars);
 
+    bool depends_on_boundary_alone(std::set<VarId>& vars) const override;
+
+    // Whether it is one node without conditions: any at which the path on its left ends
+    bool is_any_node() const;
+
     // MATCH COLLAPSE: nodes of the pattern that are not elements of the path
     void set_off_path_vars(std::set<VarId>&& vars);
 

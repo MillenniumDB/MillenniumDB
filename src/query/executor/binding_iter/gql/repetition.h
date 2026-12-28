@@ -1,6 +1,7 @@
 #pragma once
 
 #include "graph_models/object_id.h"
+#include "query/executor/binding_iter/gql/kept_paths.h"
 #include "query/executor/binding_iter/gql/path_binding_iter.h"
 #include "query/parser/op/gql/graph_pattern/path_mode.h"
 #include "query/var_id.h"
@@ -108,8 +109,11 @@ private:
         { }
 
         GrowingPath::Mark path;
-        // the iterations read so far that a path goes on from
-        std::vector<PathBinding> read;
+        // the iterations, if they are kept; else those read so far that a path goes on from
+        const KeptPaths::Paths* kept = nullptr;
+        KeptPaths::Paths read;
+        // how many of them were returned, and then how many are left to go on from
+        size_t next = 0;
         bool all_returned = false;
         // whether the path has the iteration that was tried last
         bool extended = false;
@@ -118,6 +122,10 @@ private:
 
     // The path goes on: a level for the iterations that can follow it
     void add_level(const GrowingPath& path);
+
+    // whether what the body lists depends on the element it starts at alone, and what it lists
+    bool keeps_iterations = false;
+    KeptPaths kept_iterations;
 
     // Puts an iteration at the end of the path of the last level; false if that is not a new path
     bool extend(GrowingPath& path, const PathBinding& iteration) const;

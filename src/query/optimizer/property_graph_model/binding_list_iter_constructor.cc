@@ -107,9 +107,15 @@ std::unique_ptr<PathBindingIter> path_filter(
     ExprToBindingExpr expr_to_binding_expr;
     expr_to_binding_expr.collected_properties = &properties;
     expr_to_binding_expr.collected_endpoints = &endpoints;
+    std::set<VarId> read_vars;
     for (auto expr : exprs) {
         expr->accept_visitor(expr_to_binding_expr);
         path_exprs.push_back(std::move(expr_to_binding_expr.tmp));
+        for (auto var : vars_read(*expr)) {
+            // the end of an edge is a variable of its own, which the filter reads from the edge
+            const auto end = get_query_ctx().endpoint_edges.find(var);
+            read_vars.insert(end == get_query_ctx().endpoint_edges.end() ? var : end->second);
+        }
     }
     if (properties_read != nullptr) {
         properties_read->insert(properties.begin(), properties.end());
@@ -119,6 +125,7 @@ std::unique_ptr<PathBindingIter> path_filter(
     return std::make_unique<PathFilter>(
         std::move(path),
         std::move(path_exprs),
+        std::move(read_vars),
         std::vector<ExprProperty>(properties.begin(), properties.end()),
         std::vector<VarId>(endpoints.begin(), endpoints.end())
     );

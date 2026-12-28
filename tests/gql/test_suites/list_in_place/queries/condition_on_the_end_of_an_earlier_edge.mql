@@ -1,0 +1,4 @@
+MATCH ()-[z]->()
+MATCH TRAIL ((u)-[e]->(w) WHERE e.ts > SOURCE(z).v)+ (b)
+RETURN z, count(*) AS n
+GROUP BY z

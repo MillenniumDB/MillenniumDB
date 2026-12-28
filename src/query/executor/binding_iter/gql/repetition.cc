@@ -4,6 +4,9 @@
 #include <cassert>
 #include <map>
 
+#include "macros/likely.h"
+#include "query/exceptions.h"
+
 Repetition::Repetition(
     std::unique_ptr<PathBindingIter> child_iter,
     uint64_t lower,
@@ -27,6 +30,9 @@ Repetition::Repetition(
     fewest_edges(!restricted && fewest_edges),
     shortest_first(this->fewest_edges && this->upper == UINT64_MAX)
 {
+    std::set<VarId> vars;
+    keeps_iterations = this->once && this->child_iter->depends_on_boundary_alone(vars);
+
     // every walk is only asked for under an upper bound: CheckUnboundedRepetition rejects the rest
     assert(restrictor != GQL::PathMode::WALK || upper.has_value());
     // the shorter path takes the place of the one path that went on from the element
@@ -228,8 +234,13 @@ void Repetition::start_onto(GrowingPath& path)
 
 void Repetition::add_level(const GrowingPath& path)
 {
-    levels.emplace_back(path.mark());
-    child_iter->set_left_boundary(path.get().end_element());
+    auto& level = levels.emplace_back(path.mark());
+    const auto& end = path.get().end_element();
+    if (keeps_iterations) {
+        level.kept = kept_iterations.from(end, *child_iter);
+    } else {
+        child_iter->set_left_boundary(end);
+    }
 }
 
 bool Repetition::next_onto(GrowingPath& path)
@@ -242,15 +253,28 @@ bool Repetition::next_onto(GrowingPath& path)
         return true;
     }
     while (!levels.empty()) {
+        // where all is kept, no scan sees that the query has to stop
+        if (MDB_unlikely(get_query_ctx().thread_info.interruption_requested)) {
+            throw InterruptedException();
+        }
         const uint64_t repetitions = levels.size();
         auto& level = levels.back();
         if (!level.all_returned) {
             // the next path that adds an iteration to that of the level
-            if (auto iteration = child_iter->next()) {
+            std::unique_ptr<PathBinding> read;
+            const PathBinding* iteration = nullptr;
+            if (level.kept == nullptr) {
+                read = child_iter->next();
+                iteration = read.get();
+            } else if (level.next < level.kept->size()) {
+                iteration = &(*level.kept)[level.next++];
+            }
+            if (iteration != nullptr) {
                 path.cut(level.path);
                 level.extended = extend(path, *iteration);
-                if (level.extended && repetitions < upper) {
-                    level.read.push_back(std::move(*iteration));
+                if (read != nullptr && level.extended && repetitions < upper) {
+                    level.read.push_back(std::move(*read));
+                    level.next++;
                 }
                 if (level.extended && repetitions >= lower) {
                     return true;
@@ -260,19 +284,20 @@ bool Repetition::next_onto(GrowingPath& path)
         }
 
         // now the paths go on from the iterations, the newest first
-        if (level.read.empty()) {
+        if (repetitions == upper || level.next == 0) {
             path.cut(level.path);
             levels.pop_back();
             continue;
         }
-        const auto iteration = std::move(level.read.back());
-        level.read.pop_back();
+        level.next--;
         // the last one returned is still on the path
         const bool on_path = !level.all_returned && level.extended;
         level.all_returned = true;
         if (!on_path) {
             path.cut(level.path);
-            extend(path, iteration);
+            if (!extend(path, level.kept != nullptr ? (*level.kept)[level.next] : level.read[level.next])) {
+                continue;
+            }
         }
         add_level(path);
     }
@@ -302,7 +327,7 @@ void Repetition::print(std::ostream& os, int indent, bool stats)
                      : restrictor == GQL::PathMode::ACYCLIC ? ", acyclic"
                      : restrictor == GQL::PathMode::SIMPLE  ? ", simple"
                                                             : "";
-    os << name << (once ? ", once" : "");
+    os << name << (once ? ", once" : "") << (keeps_iterations ? ", keeps iterations" : "");
     if (!restricted && kept != 1) {
         os << ", kept: " << kept << (distinct ? ", distinct" : "");
     }

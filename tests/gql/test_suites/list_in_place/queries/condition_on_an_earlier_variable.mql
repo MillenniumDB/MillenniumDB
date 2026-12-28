@@ -1,0 +1,4 @@
+MATCH (y)
+MATCH TRAIL ((u)-[e]->(w) WHERE e.ts > y.v)+ (b)
+RETURN y, count(*) AS n
+GROUP BY y
