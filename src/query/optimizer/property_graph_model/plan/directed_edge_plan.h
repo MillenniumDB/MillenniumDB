@@ -7,7 +7,16 @@ namespace GQL {
 
 class DirectedEdgePlan : public Plan {
 public:
-    DirectedEdgePlan(Id edge, Id from, Id to, VarId direction_var, ObjectId direction);
+    // skip_loops: the plan walks the edges of -[e]- or <-[e]-> against their direction, and the
+    // loops are listed with the edges walked forward (see EdgeDirectionLeft)
+    DirectedEdgePlan(
+        Id edge,
+        Id from,
+        Id to,
+        VarId direction_var,
+        ObjectId direction,
+        bool skip_loops = false
+    );
 
     DirectedEdgePlan(const DirectedEdgePlan& other) :
         edge(other.edge),
@@ -17,7 +26,8 @@ public:
         edge_assigned(other.edge_assigned),
         from_assigned(other.from_assigned),
         to_assigned(other.to_assigned),
-        direction(other.direction)
+        direction(other.direction),
+        skip_loops(other.skip_loops)
     { }
 
     std::unique_ptr<Plan> clone() const override
@@ -65,5 +75,6 @@ private:
     bool to_assigned;
 
     ObjectId direction;
+    bool skip_loops;
 };
 } // namespace GQL

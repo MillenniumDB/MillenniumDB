@@ -91,7 +91,10 @@ std::unique_ptr<BindingIter> DirectedLeftRightEdgePlan::get_binding_iter() const
 
         auto directed_left = std::make_unique<EdgeDirectionLeft>(
             lookup(to, to_assigned, from, from_assigned),
-            direction_var
+            direction_var,
+            from,
+            to,
+            EdgeDirectionLeft::Loops::Skip
         );
 
         std::vector<std::unique_ptr<BindingIter>> iters;
@@ -121,7 +124,10 @@ std::unique_ptr<BindingIter> DirectedLeftRightEdgePlan::get_binding_iter() const
 
         directed_left = std::make_unique<EdgeDirectionLeft>(
             std::make_unique<IndexScan<3>>(*gql_model.from_to_edge, std::move(ranges_left)),
-            direction_var
+            direction_var,
+            from,
+            to,
+            EdgeDirectionLeft::Loops::Skip
         );
         directed_right = std::make_unique<EdgeDirectionRight>(
             std::make_unique<IndexScan<3>>(*gql_model.to_from_edge, std::move(ranges_right)),
@@ -142,7 +148,10 @@ std::unique_ptr<BindingIter> DirectedLeftRightEdgePlan::get_binding_iter() const
         );
         directed_left = std::make_unique<EdgeDirectionLeft>(
             std::make_unique<IndexScan<3>>(*gql_model.to_from_edge, std::move(ranges_left)),
-            direction_var
+            direction_var,
+            from,
+            to,
+            EdgeDirectionLeft::Loops::Skip
         );
     }
 
@@ -194,7 +203,8 @@ std::vector<std::unique_ptr<Plan>> DirectedLeftRightEdgePlan::forms() const
             to,
             from,
             direction_var,
-            ObjectId(ObjectId::DIRECTION_LEFT)
+            ObjectId(ObjectId::DIRECTION_LEFT),
+            /* skip_loops */ true
         ));
     }
     for (auto& plan : result) {

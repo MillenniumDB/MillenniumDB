@@ -12,7 +12,14 @@
 
 using namespace GQL;
 
-DirectedEdgePlan::DirectedEdgePlan(Id edge, Id from, Id to, VarId direction_var, ObjectId direction) :
+DirectedEdgePlan::DirectedEdgePlan(
+    Id edge,
+    Id from,
+    Id to,
+    VarId direction_var,
+    ObjectId direction,
+    bool skip_loops
+) :
     edge(edge),
     from(from),
     to(to),
@@ -20,7 +27,8 @@ DirectedEdgePlan::DirectedEdgePlan(Id edge, Id from, Id to, VarId direction_var,
     edge_assigned(edge.is_OID()),
     from_assigned(from.is_OID()),
     to_assigned(to.is_OID()),
-    direction(direction)
+    direction(direction),
+    skip_loops(skip_loops)
 { }
 
 double DirectedEdgePlan::estimate_cost() const
@@ -106,7 +114,8 @@ std::unique_ptr<BindingIter> DirectedEdgePlan::add_direction_iter(std::unique_pt
     if (direction.id == ObjectId::DIRECTION_RIGHT) {
         return std::make_unique<EdgeDirectionRight>(std::move(iter), direction_var);
     } else if (direction.id == ObjectId::DIRECTION_LEFT) {
-        return std::make_unique<EdgeDirectionLeft>(std::move(iter), direction_var);
+        const auto loops = skip_loops ? EdgeDirectionLeft::Loops::Skip : EdgeDirectionLeft::Loops::Forward;
+        return std::make_unique<EdgeDirectionLeft>(std::move(iter), direction_var, from, to, loops);
     }
     throw LogicException("DirectedEdgePlan must have a valid direction.");
 }
