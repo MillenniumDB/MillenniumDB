@@ -76,8 +76,12 @@ std::unique_ptr<PathBinding> UnionPath::next()
 
 void UnionPath::assign_nulls()
 {
-    if (current_iter < iters.size()) {
-        iters[current_iter]->assign_nulls();
+    // those of every branch that was begun, not only of the current one: a selector may have
+    // written another row over them
+    for (size_t i = 0; i < begun.size(); i++) {
+        if (begun[i]) {
+            iters[i]->assign_nulls();
+        }
     }
 }
 
