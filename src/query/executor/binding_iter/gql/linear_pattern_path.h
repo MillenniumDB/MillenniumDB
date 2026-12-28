@@ -30,6 +30,21 @@ public:
     // MATCH COLLAPSE: the scan of the pattern with its first edge bound, for an edge·edge join
     void set_edge_join_iter(std::unique_ptr<BindingIter>&& iter);
 
+    // MATCH COLLAPSE: the scan of the pattern's first edge alone, from its first node. Only where
+    // the scan of the whole pattern from a node reads that edge before the rest: its paths are then
+    // those of the edge·edge join after each edge that this scan returns, in this order
+    void set_first_edge_iter(std::unique_ptr<BindingIter>&& iter);
+
+    bool reads_first_edges() const
+    {
+        return first_edge_iter != nullptr;
+    }
+
+    // The edges that the pattern can start with at a node, from the scan of its first edge alone:
+    // next_first_edge returns them after begin_first_edges
+    void begin_first_edges(ObjectId node);
+    std::optional<PathElement> next_first_edge();
+
     // node, (edge, direction, node)*
     const std::vector<VarId>& get_vars() const
     {
@@ -47,6 +62,9 @@ public:
 private:
     std::unique_ptr<BindingIter> child_iter;
     std::unique_ptr<BindingIter> edge_join_iter;
+    std::unique_ptr<BindingIter> first_edge_iter;
+    // begun when it is first read, as most patterns never read it
+    bool first_edge_begun = false;
     const std::vector<VarId> variables_in_pattern;
     const uint64_t pattern_size;
     std::set<VarId> outer_vars;

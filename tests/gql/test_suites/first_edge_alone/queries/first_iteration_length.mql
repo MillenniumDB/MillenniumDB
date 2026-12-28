@@ -1,0 +1,2 @@
+MATCH COLLAPSE p = ANY SHORTEST (a {name:"bw"}) ( ( -[x]->()-[y]-> WHERE x.ts < y.ts )+ | -[o1:O]->()-[o2:O]-> ) (b)
+RETURN b.name, p

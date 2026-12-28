@@ -66,6 +66,7 @@ TEST_SUITES: list[str] = [
     "bounded_walks",
     "unbounded_selectors",
     "each_path_once",
+    "first_edge_alone",
 ]
 
 # Tests with the following query files fill be ignored

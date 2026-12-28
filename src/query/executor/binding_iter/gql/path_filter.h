@@ -36,6 +36,11 @@ public:
         return *child_iter;
     }
 
+    PathBindingIter& child()
+    {
+        return *child_iter;
+    }
+
     const std::vector<std::unique_ptr<BindingExpr>>& get_filters() const
     {
         return filters;
