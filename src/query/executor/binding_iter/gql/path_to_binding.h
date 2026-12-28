@@ -32,7 +32,7 @@ public:
     void _begin(Binding& parent_binding) override;
     void _reset() override;
     bool _next() override;
-    void assign_path_var(std::unique_ptr<PathBinding>& list);
+    void assign_path_var(const PathBinding& path);
     void assign_nulls() override;
 
     void print(std::ostream& os, int indent = 0, bool stats = false) const override;
@@ -53,7 +53,7 @@ public:
     // The path of the current row, its elements with the variables that bind them
     const PathBinding& path() const
     {
-        return *current_path;
+        return current_path.get();
     }
 
     std::unique_ptr<PathBindingIter> child_iter;
@@ -87,7 +87,8 @@ private:
 
     Ends current_ends;
 
-    std::unique_ptr<PathBinding> current_path;
+    // The iterators list the paths on this one
+    GrowingPath current_path;
 
     void restore_overwritten_values();
 

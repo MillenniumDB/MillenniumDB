@@ -1,0 +1,4 @@
+MATCH (y)
+MATCH TRAIL ((a {name:"n0"})-[]->+(b) WHERE a.v < b.v)-[]->(c)
+RETURN y, count(*) AS n
+GROUP BY y

@@ -217,6 +217,74 @@ std::unique_ptr<PathBinding> Repetition::next()
     return nullptr;
 }
 
+void Repetition::start_onto(GrowingPath& path)
+{
+    PathBindingIter::start_onto(path);
+    levels.clear();
+    if (once && upper > 0) {
+        add_level(path);
+    }
+}
+
+void Repetition::add_level(const GrowingPath& path)
+{
+    levels.emplace_back(path.mark());
+    child_iter->set_left_boundary(path.get().end_element());
+}
+
+bool Repetition::next_onto(GrowingPath& path)
+{
+    if (!once) {
+        return PathBindingIter::next_onto(path);
+    }
+    if (return_zero_length) {
+        return_zero_length = false;
+        return true;
+    }
+    while (!levels.empty()) {
+        const uint64_t repetitions = levels.size();
+        auto& level = levels.back();
+        if (!level.all_returned) {
+            // the next path that adds an iteration to that of the level
+            if (auto iteration = child_iter->next()) {
+                path.cut(level.path);
+                level.extended = extend(path, *iteration);
+                if (level.extended && repetitions < upper) {
+                    level.read.push_back(std::move(*iteration));
+                }
+                if (level.extended && repetitions >= lower) {
+                    return true;
+                }
+                continue;
+            }
+        }
+
+        // now the paths go on from the iterations, the newest first
+        if (level.read.empty()) {
+            path.cut(level.path);
+            levels.pop_back();
+            continue;
+        }
+        const auto iteration = std::move(level.read.back());
+        level.read.pop_back();
+        // the last one returned is still on the path
+        const bool on_path = !level.all_returned && level.extended;
+        level.all_returned = true;
+        if (!on_path) {
+            path.cut(level.path);
+            extend(path, iteration);
+        }
+        add_level(path);
+    }
+    return false;
+}
+
+bool Repetition::extend(GrowingPath& path, const PathBinding& iteration) const
+{
+    // past the lower bound, an iteration that adds nothing gives the same paths again
+    return path.extend(iteration) && !(levels.size() > lower && path.same_as(levels.back().path));
+}
+
 void Repetition::assign_nulls()
 {
     child_iter->assign_nulls();

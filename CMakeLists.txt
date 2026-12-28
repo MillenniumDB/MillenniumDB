@@ -114,6 +114,7 @@ set(PROFILE_TARGETS
 )
 set(TEST_TARGETS
     compare_datetime
+    growing_path
     iri_prefixes-test
     path_binding
     pattern_route

@@ -18,6 +18,9 @@ public:
     void assign_nulls() override;
     void assign_empty() override;
 
+    void start_onto(GrowingPath& path) override;
+    bool next_onto(GrowingPath& path) override;
+
     void print(std::ostream& os, int indent, bool stats) override;
 
 private:
@@ -28,6 +31,9 @@ private:
     Binding* parent_binding;
     // branches are begun lazily, when the union reaches them; only those can be reset
     std::vector<bool> begun;
+
+    // Goes on to the next branch, if there is one
+    void next_branch();
 };
 
 } // namespace GQL

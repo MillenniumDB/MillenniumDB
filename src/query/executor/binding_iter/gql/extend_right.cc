@@ -11,38 +11,20 @@ void ExtendRight::begin(Binding& binding)
 {
     parent_binding = &binding;
     left->begin(binding);
-
-    left_list = left->next();
-    left_has_value = left_list != nullptr;
-
     right->begin(binding);
-    if (left_has_value) {
-        right->set_left_boundary(left_list->end_element());
-    }
+    started = false;
 }
 
 void ExtendRight::reset()
 {
     left->reset();
-
-    left_list = left->next();
-    left_has_value = left_list != nullptr;
-
-    if (left_has_value) {
-        right->set_left_boundary(left_list->end_element());
-    }
+    started = false;
 }
 
 void ExtendRight::set_left_boundary(const PathElement& boundary)
 {
     left->set_left_boundary(boundary);
-
-    left_list = left->next();
-    left_has_value = left_list != nullptr;
-
-    if (left_has_value) {
-        right->set_left_boundary(left_list->end_element());
-    }
+    started = false;
 }
 
 void ExtendRight::set_right_boundary(ObjectId boundary)
@@ -50,22 +32,52 @@ void ExtendRight::set_right_boundary(ObjectId boundary)
     right->set_right_boundary(boundary);
 }
 
+void ExtendRight::next_left()
+{
+    left_list = left->next();
+    left_has_value = left_list != nullptr;
+
+    if (left_has_value) {
+        right->set_left_boundary(left_list->end_element());
+    }
+}
+
 std::unique_ptr<PathBinding> ExtendRight::next()
 {
+    if (!started) {
+        started = true;
+        next_left();
+    }
     while (left_has_value) {
         right_list = right->next();
         if (right_list != nullptr) {
             return left_list->joined(*right_list);
         } else {
-            left_list = left->next();
-            left_has_value = left_list != nullptr;
-
-            if (left_has_value) {
-                right->set_left_boundary(left_list->end_element());
-            }
+            next_left();
         }
     }
     return nullptr;
+}
+
+void ExtendRight::start_onto(GrowingPath& path)
+{
+    left->start_onto(path);
+    left_on_path = false;
+}
+
+bool ExtendRight::next_onto(GrowingPath& path)
+{
+    while (true) {
+        if (left_on_path && right->next_onto(path)) {
+            return true;
+        }
+        left_on_path = left->next_onto(path);
+        if (!left_on_path) {
+            return false;
+        }
+        right->set_left_boundary(path.get().end_element());
+        right->start_onto(path);
+    }
 }
 
 void ExtendRight::assign_nulls()
