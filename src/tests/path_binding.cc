@@ -16,6 +16,7 @@ const ObjectId dir_undirected(ObjectId::DIRECTION_UNDIRECTED);
 const PathElement n1 = PathElement::node(ObjectId(11));
 const PathElement n2 = PathElement::node(ObjectId(12));
 const PathElement e1 = PathElement::edge(ObjectId(21), dir_right, n1.id, n2.id);
+const PathElement e1_back = PathElement::edge(e1.id, dir_left, n2.id, n1.id);
 
 // The variables are printed as the letters a, b, x and y
 const VarId a(0);
@@ -86,6 +87,28 @@ bool same_variable()
     return differs("same variable", res, "n1{a} e1{x} n2{b}");
 }
 
+// (y:n1) · (b:n1) · (x:n1) · (a:n1): the variables of an element are in order, however many it has
+bool variable_order()
+{
+    auto res = path({ n1 }, { y });
+    for (auto var : { b, x, a }) {
+        res.concat(path({ n1 }, { var }));
+    }
+
+    // two sets of three that differ in their third variable are two sets
+    auto first = path({ n1 }, { a });
+    first.concat(path({ n1 }, { b }));
+    auto second = first;
+    first.concat(path({ n1 }, { x }));
+    second.concat(path({ n1 }, { y }));
+    if (first == second) {
+        std::cerr << "variable order: n1{a,b,x} equals n1{a,b,y}\n";
+        return true;
+    }
+
+    return differs("variable order", res, "n1{a,b,x,y}");
+}
+
 // The empty path is the identity
 bool empty_path()
 {
@@ -97,6 +120,31 @@ bool empty_path()
 
     bool error = differs("path·empty", res1, "n1{a} e1{x} n2{b}");
     error |= differs("empty·path", res2, "n1{a} e1{x} n2{b}");
+    return error;
+}
+
+// Whether the check of the edges that other adds to res is wrong
+bool wrong_repeat(const PathBinding& res, const PathBinding& other, bool expected)
+{
+    if (res.repeats_edge_with(other) != expected) {
+        std::cerr << to_string(res) << " · " << to_string(other) << ": expected "
+                  << (expected ? "a repeated edge" : "no repeated edge") << "\n";
+        return true;
+    }
+    return false;
+}
+
+// The edges that a path adds to a trail repeat one of the trail, or one another, either way round
+bool added_edges()
+{
+    const auto trail = path({ n1, e1, n2 }, { a, x, b });
+
+    bool error = wrong_repeat(trail, path({ n2, e1_back, n1 }, { b, y, a }), true);
+    error |= wrong_repeat(path({ n1 }, { a }), path({ e1, n2, e1_back, n1 }, { x, b, y, a }), true);
+    // the edge at which the two are joined is not added
+    error |= wrong_repeat(path({ n1, e1 }, { a, x }), path({ e1, n2 }, { y, b }), false);
+    // but an edge taken back over it is a repeat
+    error |= wrong_repeat(path({ n1, e1 }, { a, x }), path({ e1, n2, e1_back, n1 }, { y, b, x, a }), true);
     return error;
 }
 
@@ -134,12 +182,17 @@ bool path_element()
 
 int main()
 {
+    QueryContext ctx;
+    QueryContext::set_query_ctx(&ctx);
+
     std::vector<TestFunction*> tests;
 
     tests.push_back(&edge_edge);
     tests.push_back(&node_edge);
     tests.push_back(&same_variable);
+    tests.push_back(&variable_order);
     tests.push_back(&empty_path);
+    tests.push_back(&added_edges);
     tests.push_back(&path_element);
 
     auto error = false;

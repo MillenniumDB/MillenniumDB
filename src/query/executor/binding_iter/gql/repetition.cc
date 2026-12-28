@@ -113,11 +113,17 @@ std::unique_ptr<PathBinding> Repetition::add_iteration(const PathBinding& iterat
         at.size = size;
     }
 
-    auto path = cur_list.clone();
-    path->concat(iteration);
+    // No edge occurs twice on cur_list, so TRAIL only tests the edges that the iteration adds, and
+    // before the new path is built
+    const bool trail = restrictor == GQL::PathMode::TRAIL;
+    if (trail && cur_list.repeats_edge_with(iteration)) {
+        return nullptr;
+    }
+
+    auto path = cur_list.joined(iteration);
 
     if (restricted) {
-        if (path->breaks(restrictor)) {
+        if (!trail && path->breaks(restrictor)) {
             return nullptr;
         }
         if (once) {
