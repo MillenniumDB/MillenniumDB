@@ -209,15 +209,27 @@ bool quantifier()
 }
 
 // MATCH ANY SHORTEST (a) (-[e]->)+ (b): ANY SHORTEST and SHORTEST 1 are searched as ANY is, also as
-// WALK. No other selector is, nor any of them under TRAIL, ACYCLIC or SIMPLE
+// WALK, and ALL SHORTEST is over walks with an unbounded quantifier (see all_shortest). No other
+// selector is, nor any of them under TRAIL, ACYCLIC or SIMPLE
 bool selectors()
 {
     auto any_2 = mode(PathMode::ANY);
     any_2.path_count = 2;
+    auto groups_2 = mode(PathMode::SHORTEST_GROUP_COUNT);
+    groups_2.path_count = 2;
+    auto trail_groups_2 = mode(PathMode::SHORTEST_GROUP_COUNT, PathMode::TRAIL);
+    trail_groups_2.path_count = 2;
     bool error = differs("ANY SHORTEST", { plain(), mode(PathMode::ANY_SHORTEST) }, "searched" + PLAIN);
     error |= differs("SHORTEST 1", { plain(), mode(PathMode::SHORTEST_PATH_COUNT) }, "searched" + PLAIN);
     error |= differs("ANY WALK", { plain(), mode(PathMode::ANY, PathMode::WALK) }, "searched" + PLAIN);
-    error |= differs("ALL SHORTEST", { plain(), mode(PathMode::ALL_SHORTEST) }, "listed" + PLAIN);
+    error |= differs("ALL SHORTEST", { plain(), mode(PathMode::ALL_SHORTEST) }, "searched" + PLAIN);
+    error |= differs(
+        "ALL SHORTEST TRAIL",
+        { plain(), mode(PathMode::ALL_SHORTEST, PathMode::TRAIL) },
+        "listed" + PLAIN
+    );
+    error |= differs("SHORTEST 2 GROUP", { plain(), groups_2 }, "searched" + PLAIN);
+    error |= differs("SHORTEST 2 TRAIL GROUP", { plain(), trail_groups_2 }, "listed" + PLAIN);
     error |= differs("ANY 2", { plain(), any_2 }, "listed" + PLAIN);
     error |= differs("ANY TRAIL", { plain(), mode(PathMode::ANY, PathMode::TRAIL) }, "listed" + PLAIN);
     error |= differs("ANY ACYCLIC", { plain(), mode(PathMode::ANY, PathMode::ACYCLIC) }, "listed" + PLAIN);
@@ -482,6 +494,113 @@ bool iterations_alike()
     return error;
 }
 
+// MATCH ALL SHORTEST (a) (-[e]->)+ (b) is searched where a search finds every shortest walk of each
+// pair (OpGraphPattern::searches_shortest_walks): it runs each quantifier itself, with its body as
+// one step that returns every path of the body once, and each iteration of a quantifier without an
+// upper bound adds an edge. A bounded pattern is listed, and PathsPerPair keeps its shortest walks.
+// So is SHORTEST k GROUP, which keeps the walks of the k least numbers of edges of each pair
+bool shortest_lengths(const PathMode& selector)
+{
+    auto over = [&](std::unique_ptr<Op> body, uint64_t lower = 1, std::optional<uint64_t> upper = {}) {
+        auto quantifier = std::make_unique<OpRepetition>(group(std::move(body)), lower, upper);
+        return Query { sequence(linear({ "a" }), std::move(quantifier), linear({ "b" })), selector };
+    };
+    auto one = [](const std::string& e) {
+        return sequence(linear({ "x", e, "y" }));
+    };
+
+    bool error = differs("one or more", over(one("e")), "searched" + PLAIN);
+    error |= differs("zero or more", over(one("e"), 0), "searched" + PLAIN);
+    error |= differs("one to three", over(one("e"), 1, 3), "listed" + PLAIN);
+    // (-[e]-> | -[f]->()-[g]->)+ : each branch names a variable that nothing else names
+    error |= differs(
+        "branches told apart",
+        over(either(one("e"), sequence(linear({ "x", "f", "z", "g", "y" })))),
+        "searched" + PLAIN
+    );
+    // (-[]-> | -[]->)+ : an edge that both branches match is one path, which the quantifier returns
+    // once and a search would reach twice
+    error |= differs("branches not told apart", over(either(one(".e"), one(".f"))), "listed" + PLAIN);
+    // ((-[e]->)+ -[f]->)+ : the step of the outer quantifier runs the inner with its own iterators
+    error |= differs(
+        "a quantifier inside another",
+        over(sequence(plus("x", "e", "z"), linear({ "w", "f", "y" }))),
+        "listed" + PLAIN
+    );
+    // (-[e]-> | ())+ : an iteration may add no edge
+    error |= differs(
+        "an iteration with no edge",
+        over(either(one("e"), sequence(linear({ "x" })))),
+        "listed" + PLAIN
+    );
+    // MATCH ALL SHORTEST ((-[e]->)+ | -[f]->) (b): a union that starts the path is read whole, in one
+    // step. Not after a node
+    auto quantifier_or_edge = [] {
+        return group(either(sequence(plus("x", "e", "y")), sequence(linear({ "u", "f", "w" }))));
+    };
+    error |= differs(
+        "a union that starts the path",
+        { sequence(quantifier_or_edge(), linear({ "b" })), selector },
+        "listed; first: none; last variable: ?b"
+    );
+    error |= differs(
+        "a union after a node",
+        { sequence(linear({ "a" }), quantifier_or_edge(), linear({ "b" })), selector },
+        "searched" + PLAIN
+    );
+    // MATCH COLLAPSE ALL SHORTEST (a) ( -[e]-> )+ (b): an iteration shares its edge with the one
+    // before, and so adds none. Not with two edges
+    error |= differs("one edge, shared", over(sequence(collapsed({ "e" }))), "listed" + PLAIN);
+    error |= differs("two edges, one shared", over(sequence(collapsed({ "e", "f" }))), "searched" + PLAIN);
+    // MATCH ALL SHORTEST (a) (-[e]->)+ ((n)){2,3} (b): an iteration of the second quantifier adds no
+    // edge, so a path ends it after two iterations and after three. So it does with ((n) | -[f]->){2},
+    // after a node and an edge in either order. The planner drops the copies
+    auto then = [&](std::unique_ptr<Op> body, uint64_t lower, uint64_t upper) {
+        auto bounded = std::make_unique<OpRepetition>(group(std::move(body)), lower, upper);
+        return Query { sequence(linear({ "a" }), plus("u", "e", "w"), std::move(bounded), linear({ "b" })),
+                       selector };
+    };
+    auto node = [] {
+        return sequence(linear({ "n" }));
+    };
+    error |= differs("then a node two or three times", then(node(), 2, 3), "searched" + PLAIN);
+    error |= differs(
+        "then a node or an edge, twice",
+        then(either(node(), one("f")), 2, 2),
+        "searched" + PLAIN
+    );
+    // MATCH ALL SHORTEST ((a) (-[e]->)+ (b) WHERE ...): a quantifier under a WHERE is part of a step,
+    // which ANY SHORTEST may search
+    auto under_where = [] {
+        return sequence(where(group(sequence(linear({ "a" }), plus("x", "e", "y"), linear({ "b" }))), "c"));
+    };
+    error |= differs("under a WHERE", { under_where(), selector }, "listed" + PLAIN);
+    error |= differs(
+        "ANY SHORTEST under a WHERE",
+        { under_where(), mode(PathMode::ANY_SHORTEST) },
+        "searched" + PLAIN
+    );
+    // MATCH ALL SHORTEST (a)-[e]->(m) (-[f]->)+ (b WHERE ...): as under ANY, a condition over the
+    // pattern may read its two ends, but not m
+    auto ends_read = reading(with_inner_node(), { "a", "b" });
+    ends_read.mode = selector;
+    error |= differs("the two ends", std::move(ends_read), "searched" + INNER);
+    auto inner_read = reading(with_inner_node(), { "b", "m" });
+    inner_read.mode = selector;
+    error |= differs("an inner node", std::move(inner_read), "listed" + INNER);
+    return error;
+}
+
+bool all_shortest()
+{
+    return shortest_lengths(mode(PathMode::ALL_SHORTEST));
+}
+
+bool shortest_groups()
+{
+    return shortest_lengths(paths(PathMode::SHORTEST_GROUP_COUNT, 2));
+}
+
 int main()
 {
     QueryContext ctx;
@@ -497,6 +616,8 @@ int main()
     tests.push_back(&edges_at_the_ends);
     tests.push_back(&by_element);
     tests.push_back(&iterations_alike);
+    tests.push_back(&all_shortest);
+    tests.push_back(&shortest_groups);
 
     auto error = false;
 

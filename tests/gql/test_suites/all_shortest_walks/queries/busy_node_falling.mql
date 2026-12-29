@@ -1,0 +1,2 @@
+MATCH COLLAPSE ALL SHORTEST (a {name:"p"}) ( -[x]->()-[y]-> WHERE x.ts >= y.ts )+ (b)
+RETURN b.name AS b, count(*) AS n GROUP BY b

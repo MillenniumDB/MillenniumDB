@@ -779,7 +779,6 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
         is_first_gp = false;
         const auto& mode = op_graph_pattern.mode;
         const bool one_per_pair = mode.one_path_per_pair();
-        const bool shortest = one_per_pair && mode.selector != PathMode::ANY;
 
         quantifier_or_union_depth = 0;
         vars_before_pattern = assigned_vars;
@@ -789,10 +788,12 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
         pattern_route = PatternRoute::of(op_graph_pattern, vars_before_pattern, conditions_read(conditions));
 
         // Over walks with an unbounded quantifier where a condition over the pattern chooses among
-        // the walks to an element, SHORTEST k and ANY k select nothing
+        // the walks to an element, SHORTEST k and ANY k select nothing. ALL SHORTEST and SHORTEST k
+        // GROUP select there when the search answers them
         const bool unbounded_walks = !mode.restricted() && !op_graph_pattern.bounded();
-        const bool per_pair = op_graph_pattern.selects_per_pair()
-                           && (one_per_pair || !unbounded_walks || pattern_route.by_element);
+        const bool per_pair = pattern_route.search
+                           || (op_graph_pattern.selects_per_pair()
+                               && (one_per_pair || !unbounded_walks || pattern_route.by_element));
         one_per_pair_selector = per_pair;
 
         // ALL, which is the default, wants every path that keeps the restrictor, and every walk
@@ -825,9 +826,12 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
         }
 
         // A path that the pattern matches in two ways is one path: the selectors count it once, and
-        // so does the listing that they do not choose from
-        const bool distinct = op_graph_pattern.may_repeat_paths();
+        // so does the listing that they do not choose from. PathsPerPair counts it once, and so
+        // does a search that returns one path for each pair
         const bool search = pattern_route.search;
+        const bool distinct = op_graph_pattern.may_repeat_paths()
+                           || (search && op_graph_pattern.may_add_no_edge());
+        const bool counted_once = search ? one_per_pair : per_pair;
         one_per_pair_selector = false;
         const bool start_by_start = path_start.one_node;
         const bool copies_by_start = !op_graph_pattern.starts_with_union();
@@ -842,11 +846,16 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
                 auto scan = GreedyOptimizer::get_plan(last_node_plans)->get_binding_iter();
                 ends = PatternEnds { *last_var, std::move(scan) };
             }
+            using Selection = PatternSearch::Selection;
+            Selection selection { Selection::ALL_SHORTEST, mode.shortest_lengths() };
+            if (one_per_pair) {
+                selection = mode.selector == PathMode::ANY ? Selection::ANY : Selection::ANY_SHORTEST;
+            }
             tmp_path = std::make_unique<PatternSearch>(
                 std::move(tmp_path),
                 path_start.one_node_source,
                 std::move(automaton),
-                shortest,
+                selection,
                 std::move(ends)
             );
         }
@@ -857,7 +866,7 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
             read_vars,
             op_graph_pattern.path_var_id,
             restrictor,
-            distinct && !per_pair,
+            distinct && !counted_once,
             copies_by_start
         );
         const PathToBinding* paths = path_to_binding.get();

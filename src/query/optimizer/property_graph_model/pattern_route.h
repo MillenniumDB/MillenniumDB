@@ -15,12 +15,15 @@ class OpLinearPattern;
 // ANY, ANY SHORTEST and SHORTEST 1 return one path for each first and last element of the path.
 // PatternSearch finds them when the pattern has a quantifier and can be searched by state: no
 // TRAIL, ACYCLIC or SIMPLE, no variable that the pattern binds in two of its linear patterns, and
-// no condition over the pattern that reads more of the path than its two ends. The iterators list
-// the paths of any other pattern, and PathsPerPair keeps what the selector asks of each pair, from
-// the paths listed: every path (see walks), or for SHORTEST k and ANY k over walks with an
-// unbounded quantifier the first k walks that each quantifier keeps of an element (by_element).
-// Elsewhere over such walks, ALL SHORTEST, SHORTEST k, SHORTEST k GROUP and ANY k get what the
-// quantifier finds, and no PathsPerPair
+// no condition over the pattern that reads more of the path than its two ends. It finds every
+// shortest path of each pair for ALL SHORTEST over walks with an unbounded quantifier, and every
+// path of the k least numbers of edges of each for SHORTEST k GROUP, where the pattern can also be
+// searched by state and its quantifiers are as a search needs them
+// (OpGraphPattern::searches_shortest_walks). The iterators list the paths of any other pattern, and
+// PathsPerPair keeps what the selector asks of each pair, from the paths listed: every path (see
+// walks), or for SHORTEST k and ANY k over walks with an unbounded quantifier the first k walks
+// that each quantifier keeps of an element (by_element). Elsewhere over such walks, ALL SHORTEST,
+// SHORTEST k, SHORTEST k GROUP and ANY k get what the quantifier finds, and no PathsPerPair
 struct PatternRoute {
     // What the conditions over the pattern read: those that ExtractExprs did not leave inside it
     struct Conditions {

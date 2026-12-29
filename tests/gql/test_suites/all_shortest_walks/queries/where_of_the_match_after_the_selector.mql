@@ -1,0 +1,2 @@
+MATCH ALL SHORTEST (a {name:"x0"})-[]->(m) (-[]->)+ (b {name:"x3"}) WHERE m.name = "x1"
+RETURN count(*) AS n

@@ -1,0 +1,2 @@
+MATCH COLLAPSE SHORTEST 2 GROUP (a {name:"p2"}) ( -[x]->()-[y]-> WHERE x.ts < y.ts )+
+RETURN count(*) AS n

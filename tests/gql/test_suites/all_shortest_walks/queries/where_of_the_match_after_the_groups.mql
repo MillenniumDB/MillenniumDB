@@ -1,0 +1,2 @@
+MATCH SHORTEST 2 GROUP (a {name:"c0"})-[]->(m) (-[]->)+ (b {name:"c0"}) WHERE m.name = "c2"
+RETURN count(*) AS n

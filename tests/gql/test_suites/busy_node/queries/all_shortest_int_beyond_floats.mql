@@ -1,0 +1,2 @@
+MATCH COLLAPSE ALL SHORTEST (a {name:"ps2"}) ( -[x]->()-[y]-> WHERE x.ts > y.ts )+ (b)
+RETURN b.name

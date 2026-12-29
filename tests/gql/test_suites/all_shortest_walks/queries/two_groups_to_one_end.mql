@@ -1,0 +1,2 @@
+MATCH p = SHORTEST 2 GROUP (a {name:"x0"}) (-[]->)+ (b {name:"x3"})
+RETURN p
