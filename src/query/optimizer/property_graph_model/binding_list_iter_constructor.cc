@@ -867,7 +867,7 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
             distinct && !per_pair,
             copies_by_start
         );
-        const PathToBinding* paths = path_to_binding.get();
+        PathToBinding* paths = path_to_binding.get();
         tmp_iter = std::move(path_to_binding);
         if (!search) {
             // what the filters of a path read is in its row, so what follows reads it there; not
@@ -881,6 +881,7 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
         }
 
         if (per_pair && !search) {
+            paths->keep_path();
             if (conditions != nullptr) {
                 // after the conditions over the pattern: see visit(OpWhere)
                 pattern_paths = paths;

@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "linear_pattern_path.h"
 #include "path_binding_iter.h"
 #include "query/executor/binding_iter.h"
 #include "query/rewriter/gql/op/var_type.h"
@@ -45,9 +46,16 @@ public:
         uint64_t edges = 0;
     };
 
+    // Only after keep_path, as path()
     const Ends& ends() const
     {
         return current_ends;
+    }
+
+    // A selector reads ends() or path() of each row. To be called before begin
+    void keep_path()
+    {
+        path_kept = true;
     }
 
     // The path of the current row, its elements with the variables that bind them
@@ -68,6 +76,10 @@ private:
     // what something after the pattern reads: a path or a list that it does not read is not built
     std::shared_ptr<const std::set<VarId>> read_vars;
     bool build_path = false;
+    bool path_kept = false;
+    // The pattern, where it is one linear pattern and nothing reads or tests its path: the scan then
+    // leaves each row as it has to be, and no path is made
+    GQL::LinearPatternPath* plain_pattern = nullptr;
     std::set<VarId> built_lists;
 
     // TRAIL, ACYCLIC or SIMPLE: a path that breaks it is not a match

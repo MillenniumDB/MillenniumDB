@@ -43,6 +43,13 @@ void PathToBinding::_begin(Binding& parent_binding)
             unread[var.id] = true;
         }
     }
+    plain_pattern = nullptr;
+    const bool any_path = restrictor == GQL::PathMode::DEFAULT || restrictor == GQL::PathMode::WALK;
+    if (any_path && !build_path && !path_kept) {
+        plain_pattern = dynamic_cast<GQL::LinearPatternPath*>(child_iter.get());
+    }
+    // one linear pattern matches no path in two ways
+    assert(plain_pattern == nullptr || !distinct);
     clear_returned();
     current_path.start(restrictor, std::move(unread));
     child_iter->begin(parent_binding);
@@ -91,6 +98,9 @@ void PathToBinding::restore_overwritten_values()
 
 bool PathToBinding::_next()
 {
+    if (plain_pattern != nullptr) {
+        return plain_pattern->next_row();
+    }
     restore_overwritten_values();
 
     // the path that comes keeps the path mode

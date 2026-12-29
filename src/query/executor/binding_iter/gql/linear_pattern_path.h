@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cassert>
 #include <optional>
 #include <set>
 
@@ -18,6 +19,15 @@ public:
     void set_left_boundary(const PathElement& boundary) override;
     void set_right_boundary(ObjectId boundary) override;
     std::unique_ptr<PathBinding> next() override;
+
+    // The next path, left in the row by the scan alone, with no path made of it. For a pattern that no
+    // path is on the left of: after an edge·edge join, next chooses among the results of the scan
+    bool next_row()
+    {
+        assert(!required_first_edge);
+        return child_iter->next();
+    }
+
     void assign_nulls() override;
     void assign_empty() override;
 
