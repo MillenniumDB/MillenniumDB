@@ -238,8 +238,13 @@ private:
     // Only where the values that the pieces of a node read are of one kind, which the comparison of
     // the operators orders without an error (range_kind in pattern_search.cc), or integers and
     // floats that it compares exactly (INTS_AND_FLOATS there), where the value of
-    // the edge compares with them, and where a node has at least RANGE_MIN pieces: a smaller node
-    // is cheap to read for each edge.
+    // the edge compares with them, and where the step reads at least RANGE_MIN pieces at a node,
+    // however few of them its conditions keep: a node with fewer is cheap to read for each edge.
+    //
+    // A node where the step keeps no piece is read once too: no edge into it adds one. The search
+    // checks the conditions of the step itself, those on the edge alone once, on the first piece read
+    // after it. So an edge that fails them reads one piece, and so does an edge after the first into a
+    // node, for its value: the pieces it adds are a range of those kept.
     //
     // At a node, the step reads the edges it can start with alone, where the planner can read
     // them in the order the step would (LinearPatternPath::set_first_edge_iter), and goes on from
@@ -252,6 +257,10 @@ private:
         BindingExpr* rest; // its operand that reads the rest of the step
         bool after; // whether the value of the rest must be above that of the edge (< or <=)
         bool strict; // < or >
+        // the other conditions, or conjuncts of one: those on the edge alone, or on no variable, and
+        // those on the rest of the step alone
+        std::vector<BindingExpr*> own_conditions {};
+        std::vector<BindingExpr*> rest_conditions {};
     };
     std::vector<std::optional<RangeStep>> range_steps;
 
@@ -265,10 +274,11 @@ private:
         uint32_t layout; // of the piece, as layout_of gave it
         uint32_t words; // where its elements after the first start in the words of its node
     };
-    // what a range step can add at a node: ranged if the node is busy and its values of one kind, or
-    // integers and floats, and then sorted by value; otherwise the step is run as it is for each edge
-    // into the node
+    // what a range step can add at a node: nothing if it keeps no piece there; ranged if the node is
+    // busy and its values of one kind, or integers and floats, and then sorted by value; otherwise
+    // the step is run as it is for each edge into the node
     struct Candidates {
+        bool empty = false;
         bool ranged = false;
         uint64_t kind = 0; // of the values
         std::vector<Candidate> sorted;
