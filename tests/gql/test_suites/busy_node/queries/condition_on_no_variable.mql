@@ -1,0 +1,2 @@
+MATCH COLLAPSE ANY SHORTEST (a {name:"tcs"}) ( -[x]->()-[y]-> WHERE x.ts < y.ts AND 1 = 2 )+ (b)
+RETURN count(*) AS n

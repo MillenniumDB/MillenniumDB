@@ -475,6 +475,31 @@ N473 :Account name:"wk4"
 N474 :Account name:"wt4"
 N475 :Account name:"wk5"
 N476 :Account name:"wt5"
+N477 :Account name:"lfs"
+N478 :Account name:"lfp"
+N479 :Account name:"lfm"
+N480 :Account name:"lft1"
+N481 :Account name:"lft2"
+N482 :Account name:"lft3"
+N483 :Account name:"lft4"
+N484 :Account name:"lft5"
+N485 :Account name:"ols"
+N486 :Account name:"olm"
+N487 :Account name:"olh"
+N488 :Account name:"olt"
+N489 :Account name:"tcs"
+N490 :Account name:"tch1"
+N491 :Account name:"tch2"
+N492 :Account name:"tch3"
+N493 :Account name:"tch4"
+N494 :Account name:"tct1"
+N495 :Account name:"tct2"
+N496 :Account name:"tct3"
+N497 :Account name:"tct4"
+N498 :Account name:"tct5"
+N499 :Account name:"tct6"
+N500 :Account name:"tct7"
+N501 :Account name:"tct8"
 N0->N4 :Transfer name:"e0" ts:1 amount:1
 N1->N4 :Transfer name:"e1" ts:2 amount:1
 N2->N4 :Transfer name:"e2" ts:100 amount:1
@@ -993,3 +1018,27 @@ N457->N473 :Transfer name:"wy4" ts:40
 N473->N474 :Transfer name:"wz4" ts:20
 N457->N475 :Transfer name:"wy5" ts:50
 N475->N476 :Transfer name:"wz5" ts:10
+N477->N479 :Transfer name:"lfx1" ts:50 amount:1
+N477->N478 :Transfer name:"lfe" ts:1 amount:1
+N478->N479 :Transfer name:"lfx2" ts:10 amount:9
+N479->N480 :Transfer name:"lfy1" ts:20 amount:1
+N479->N481 :Transfer name:"lfy2" ts:30 amount:1
+N479->N482 :Transfer name:"lfy3" ts:60 amount:1
+N479->N483 :Transfer name:"lfy4" ts:70 amount:1
+N479->N484 :Transfer name:"lfy5" ts:80 amount:1
+N485->N486 :Transfer name:"ole" ts:1
+N486->N487 :Loan name:"oly1" ts:5
+N486->N487 :Transfer name:"oly2" ts:10
+N487->N488 :Transfer name:"olz" ts:20
+N489->N490 :Transfer name:"tcx1" ts:10 amount:1 kind:1
+N489->N491 :Transfer name:"tcx2" ts:10 amount:9 kind:1
+N489->N492 :Transfer name:"tcx3" ts:10 amount:1 kind:2
+N489->N493 :Transfer name:"tcx4" ts:10 amount:9
+N490->N494 :Transfer name:"tcy1" ts:20 amount:1 kind:1
+N490->N495 :Transfer name:"tcy2" ts:20 amount:9 kind:1
+N490->N496 :Transfer name:"tcy3" ts:20 amount:1 kind:2
+N490->N499 :Transfer name:"tcy6" ts:20 amount:2 kind:1
+N490->N501 :Transfer name:"tcy8" ts:20 amount:9
+N491->N497 :Transfer name:"tcy4" ts:20 amount:1 kind:1
+N492->N498 :Transfer name:"tcy5" ts:20 amount:1 kind:1
+N493->N500 :Transfer name:"tcy7" ts:20 amount:1 kind:1

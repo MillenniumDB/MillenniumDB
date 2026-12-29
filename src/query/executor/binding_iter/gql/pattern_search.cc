@@ -129,9 +129,10 @@ private:
     }
 };
 
-// A node with fewer candidates than this is read again for each edge into it. Reading a node once
-// and sorting it pays from four candidates on; below, it saves little and keeps the candidates in
-// memory for the rest of the search
+// A node where a step reads fewer pieces than this is read again for each edge into it. Reading a
+// node once and sorting what it keeps pays from four pieces read on, however few its conditions
+// keep, as each edge would check them all again; below, it saves little and keeps the candidates
+// in memory for the rest of the search
 constexpr size_t RANGE_MIN = 4;
 
 // what a variable of a range step belongs to
@@ -652,6 +653,8 @@ std::optional<PatternSearch::RangeStep> PatternSearch::range_step(PathBindingIte
         }
     }
 
+    std::vector<BindingExpr*> own_conditions;
+    std::vector<BindingExpr*> rest_conditions;
     std::optional<RangeStep> range;
     for (auto* condition : conditions) {
         // a condition that reads from outside the step could change from one start to the next
@@ -661,6 +664,7 @@ std::optional<PatternSearch::RangeStep> PatternSearch::range_step(PathBindingIte
         }
         // a condition on one side is met by an edge, or by a piece, whatever the other side is
         if (!(*sides & OWN) || !(*sides & REST)) {
+            (*sides & REST ? rest_conditions : own_conditions).push_back(condition);
             continue;
         }
         // the only condition on both is a comparison of a value of each
@@ -696,6 +700,10 @@ std::optional<PatternSearch::RangeStep> PatternSearch::range_step(PathBindingIte
         } else {
             return std::nullopt;
         }
+    }
+    if (range) {
+        range->own_conditions = std::move(own_conditions);
+        range->rest_conditions = std::move(rest_conditions);
     }
     return range;
 }
@@ -820,15 +828,25 @@ void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, co
 
     const NodeStep at { step_index, by.node };
     auto found = candidates.find(at);
+    if (found != candidates.end() && found->second.empty) {
+        return;
+    }
     if (found != candidates.end() && !found->second.ranged) {
         run_as_is();
         return;
     }
     const bool first_edge = found == candidates.end();
 
-    // The step without the comparison. For the first edge into the node: every piece that the node
-    // can add, of which those that the edge's value allows are its own, pushed as the step returns
-    // them. For a later edge: its first piece, which shows that the edge meets its own conditions
+    const auto hold = [&](const std::vector<BindingExpr*>& conditions) {
+        return std::all_of(conditions.begin(), conditions.end(), [&](BindingExpr* condition) {
+            return Conversions::to_boolean(condition->eval(*parent_binding)).is_true();
+        });
+    };
+
+    // The step without its conditions, which are checked here. For the first edge into the node: every
+    // piece that the node can add, of which those that the edge's value allows are its own, pushed as
+    // the step returns them. For a later edge: its first piece, which shows whether the edge meets its
+    // own conditions, and gives its value
     ObjectId own_value = ObjectId::get_null();
     std::vector<Candidate> read;
     // the elements of their pieces after the first
@@ -838,14 +856,19 @@ void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, co
     // whether every value read compares with a float as itself
     bool exact = true;
     uint32_t pieces = 0;
-    range.filter->skip_condition(range.comparison);
+    bool own_hold = false;
+    range.filter->skip_conditions(true);
     step.set_left_boundary(edge);
     while (auto piece = step.next()) {
         if (pieces++ == 0) {
+            own_hold = hold(range.own_conditions);
             own_value = range.own->eval(*parent_binding);
         }
-        if (!first_edge) {
+        if (!first_edge || !own_hold) {
             break;
+        }
+        if (!hold(range.rest_conditions)) {
+            continue;
         }
         const ObjectId value = range.rest->eval(*parent_binding);
         const bool passes = Conversions::to_boolean(comparison.eval(*parent_binding)).is_true();
@@ -859,9 +882,11 @@ void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, co
             take(std::move(*piece));
         }
     }
-    range.filter->skip_condition(nullptr);
-    // the edge does not meet its own conditions, or the node has no piece to add
-    if (pieces == 0) {
+    range.filter->skip_conditions(false);
+    // The edge does not meet its own conditions, or nothing was read after it: no edge leaves the
+    // node, or this one does not match its edge pattern, by its label, a property or its direction.
+    // Another edge into the node may
+    if (!own_hold) {
         return;
     }
     if (first_edge) {
@@ -869,7 +894,12 @@ void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, co
             kind = 0;
         }
         Candidates& added = candidates[at];
-        added.ranged = kind != 0 && read.size() >= RANGE_MIN;
+        // the conditions on the rest keep no piece, or none with a value: no edge into the node takes any
+        if (read.empty()) {
+            added.empty = true;
+            return;
+        }
+        added.ranged = kind != 0 && pieces >= RANGE_MIN;
         if (!added.ranged) {
             return;
         }

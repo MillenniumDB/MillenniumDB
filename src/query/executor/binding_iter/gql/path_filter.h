@@ -49,19 +49,17 @@ public:
     // The element whose property or end a variable of the filters holds, or the variable itself
     VarId owner_of(VarId var) const;
 
-    // Leaves out one condition, a filter or a conjunct of one, or none if condition is null
-    void skip_condition(const BindingExpr* condition)
+    // While skip is true, every path of the child passes, for a caller that checks the conditions
+    // itself: the ends and properties that they read are read all the same
+    void skip_conditions(bool skip)
     {
-        skipped = condition;
+        skipping = skip;
     }
 
 private:
     std::unique_ptr<PathBindingIter> child_iter;
     std::vector<std::unique_ptr<BindingExpr>> filters;
-    const BindingExpr* skipped = nullptr;
-
-    // whether a filter is true, but for the condition that is left out
-    bool is_true(BindingExpr& filter) const;
+    bool skipping = false;
 
     // fetch the ends of the edges used by the filters (SOURCE(e), DESTINATION(e)): they come first,
     // as a property may be that of an end

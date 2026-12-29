@@ -1,0 +1,2 @@
+MATCH COLLAPSE ANY SHORTEST (a {name:"tcs"}) ( -[x]->()-[y]-> WHERE x.ts < y.ts AND x.kind < 2 AND y.kind < 2 )+ (b)
+RETURN b.name
