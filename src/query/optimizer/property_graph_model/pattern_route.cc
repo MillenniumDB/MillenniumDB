@@ -152,13 +152,18 @@ PatternRoute PatternRoute::of(
     // state. Without a quantifier the iterators list every path, at no more cost.
     //
     // ALL SHORTEST keeps every path of a pair with the fewest edges, and SHORTEST k GROUP those with
-    // the k fewest numbers of edges. Over bounded walks the iterators list them all, and PathsPerPair
-    // keeps the shortest (see walks). Over unbounded walks the search finds them where
-    // OpGraphPattern::searches_shortest_walks says it can, and no quantifier is under a WHERE
+    // the k fewest numbers of edges. The search finds them where
+    // OpGraphPattern::searches_shortest_walks says it can, and no quantifier is under a WHERE. So it
+    // does when every quantifier has an upper bound: the iterators would list every walk for
+    // PathsPerPair to keep the shortest, as they do where the search cannot take the pattern (see
+    // walks). They also do when every quantifier has an upper bound and an iteration of one may add
+    // no edge: they return each walk once, where the search would find it once for each way to
+    // place such iterations (OpGraphPattern::may_add_no_edge), as many as the bound allows
     const auto& mode = pattern.mode;
     const bool restricted = mode.restricted();
-    const bool all_shortest = mode.selects_shortest_lengths() && !pattern.bounded()
-                           && pattern.searches_shortest_walks() && !walk.quantifier_under_where;
+    const bool listed_once = pattern.bounded() && pattern.may_add_no_edge();
+    const bool all_shortest = mode.selects_shortest_lengths() && pattern.searches_shortest_walks()
+                           && !walk.quantifier_under_where && !listed_once;
     route.search = (mode.one_path_per_pair() || all_shortest) && !restricted && walk.has_quantifier
                 && walk.by_state;
 

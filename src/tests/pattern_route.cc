@@ -209,8 +209,8 @@ bool quantifier()
 }
 
 // MATCH ANY SHORTEST (a) (-[e]->)+ (b): ANY SHORTEST and SHORTEST 1 are searched as ANY is, also as
-// WALK, and ALL SHORTEST is over walks with an unbounded quantifier (see all_shortest). No other
-// selector is, nor any of them under TRAIL, ACYCLIC or SIMPLE
+// WALK, and ALL SHORTEST is over walks (see all_shortest). No other selector is, nor any of them
+// under TRAIL, ACYCLIC or SIMPLE
 bool selectors()
 {
     auto any_2 = mode(PathMode::ANY);
@@ -497,8 +497,9 @@ bool iterations_alike()
 // MATCH ALL SHORTEST (a) (-[e]->)+ (b) is searched where a search finds every shortest walk of each
 // pair (OpGraphPattern::searches_shortest_walks): it runs each quantifier itself, with its body as
 // one step that returns every path of the body once, and each iteration of a quantifier without an
-// upper bound adds an edge. A bounded pattern is listed, and PathsPerPair keeps its shortest walks.
-// So is SHORTEST k GROUP, which keeps the walks of the k least numbers of edges of each pair
+// upper bound adds an edge. A bounded pattern is searched as any other, unless an iteration of it may
+// add no edge. So is SHORTEST k GROUP, which keeps the walks of the k least numbers of edges of each
+// pair
 bool shortest_lengths(const PathMode& selector)
 {
     auto over = [&](std::unique_ptr<Op> body, uint64_t lower = 1, std::optional<uint64_t> upper = {}) {
@@ -511,7 +512,7 @@ bool shortest_lengths(const PathMode& selector)
 
     bool error = differs("one or more", over(one("e")), "searched" + PLAIN);
     error |= differs("zero or more", over(one("e"), 0), "searched" + PLAIN);
-    error |= differs("one to three", over(one("e"), 1, 3), "listed" + PLAIN);
+    error |= differs("one to three", over(one("e"), 1, 3), "searched" + PLAIN);
     // (-[e]-> | -[f]->()-[g]->)+ : each branch names a variable that nothing else names
     error |= differs(
         "branches told apart",
@@ -569,6 +570,9 @@ bool shortest_lengths(const PathMode& selector)
         then(either(node(), one("f")), 2, 2),
         "searched" + PLAIN
     );
+    // MATCH ALL SHORTEST (a) ((n)){2,3} (b): every quantifier has an upper bound, so the iterators
+    // list the walks, each once
+    error |= differs("a node two or three times, alone", over(node(), 2, 3), "listed" + PLAIN);
     // MATCH ALL SHORTEST ((a) (-[e]->)+ (b) WHERE ...): a quantifier under a WHERE is part of a step,
     // which ANY SHORTEST may search
     auto under_where = [] {
