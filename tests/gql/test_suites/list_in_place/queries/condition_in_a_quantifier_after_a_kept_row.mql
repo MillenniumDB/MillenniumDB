@@ -1,0 +1,2 @@
+MATCH ANY SHORTEST TRAIL (a {name:"n0"}) ((x)-[]->() WHERE x.v < 3)+ (b)
+RETURN x, b

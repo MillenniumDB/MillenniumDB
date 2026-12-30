@@ -1,0 +1,2 @@
+MATCH SIMPLE (a {name:"n0"})-[]->{2}(b)-[]->(c)-[]->(d)
+RETURN b, c, d

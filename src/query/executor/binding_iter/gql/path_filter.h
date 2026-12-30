@@ -2,6 +2,7 @@
 
 #include <array>
 #include <memory>
+#include <set>
 #include <vector>
 
 #include "path_binding_iter.h"
@@ -14,9 +15,12 @@ namespace GQL {
 // Filters the child's paths by a WHERE inside a quantifier (per iteration) or a union branch
 class PathFilter : public PathBindingIter {
 public:
+    // read_vars: the variables that the filters read: for a property the one that has it, and for the
+    // end of an edge the edge
     PathFilter(
         std::unique_ptr<PathBindingIter> child_iter,
         std::vector<std::unique_ptr<BindingExpr>>&& filters,
+        std::set<VarId>&& read_vars,
         const std::vector<ExprProperty>& properties,
         const std::vector<VarId>& endpoint_edges = {}
     );
@@ -28,6 +32,7 @@ public:
     std::unique_ptr<PathBinding> next() override;
     void assign_nulls() override;
     void assign_empty() override;
+    bool depends_on_boundary_alone(std::set<VarId>& vars) const override;
 
     void print(std::ostream& os, int indent, bool stats) override;
 
@@ -57,6 +62,7 @@ public:
 
 private:
     std::unique_ptr<PathBindingIter> child_iter;
+    const std::set<VarId> read_vars;
     std::vector<std::unique_ptr<BindingExpr>> filters;
     const BindingExpr* skipped = nullptr;
 

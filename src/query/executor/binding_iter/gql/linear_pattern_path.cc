@@ -1,5 +1,9 @@
 #include "linear_pattern_path.h"
+
+#include <cassert>
+
 #include "graph_models/gql/conversions.h"
+#include "query/executor/binding_iter/single_result_binding_iter.h"
 
 namespace GQL {
 
@@ -112,6 +116,18 @@ void LinearPatternPath::assign_nulls()
 void LinearPatternPath::set_outer_vars(std::set<VarId>&& vars)
 {
     outer_vars = std::move(vars);
+}
+
+bool LinearPatternPath::depends_on_boundary_alone(std::set<VarId>& vars) const
+{
+    vars.insert(variables_in_pattern.begin(), variables_in_pattern.end());
+    return outer_vars.empty();
+}
+
+bool LinearPatternPath::is_any_node() const
+{
+    assert(pattern_size > 1 || off_path_vars.empty());
+    return pattern_size == 1 && dynamic_cast<const SingleResultBindingIter*>(child_iter.get()) != nullptr;
 }
 
 void LinearPatternPath::set_off_path_vars(std::set<VarId>&& vars)

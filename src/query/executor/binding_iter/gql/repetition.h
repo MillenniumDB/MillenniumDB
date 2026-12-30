@@ -1,6 +1,7 @@
 #pragma once
 
 #include "graph_models/object_id.h"
+#include "query/executor/binding_iter/gql/kept_paths.h"
 #include "query/executor/binding_iter/gql/path_binding_iter.h"
 #include "query/parser/op/gql/graph_pattern/path_mode.h"
 #include "query/var_id.h"
@@ -31,6 +32,9 @@ public:
 
     void assign_nulls() override;
     void assign_empty() override;
+
+    void start_onto(GrowingPath& path) override;
+    bool next_onto(GrowingPath& path) override;
 
     void print(std::ostream& os, int indent, bool stats) override;
 
@@ -94,4 +98,35 @@ private:
 
     // Concatenates an iteration to cur_list; returns the new path if it is a result
     std::unique_ptr<PathBinding> add_iteration(const PathBinding& iteration);
+
+    // With once, next_onto lists the paths that next does, in its order: those that add an iteration
+    // to a path, and then what goes on from each of these, the newest first. Of the paths that go on
+    // it keeps the iterations alone, by level: a level is a path, which has one iteration more than
+    // that of the level below, and the iterations that can follow it
+    struct Level {
+        explicit Level(GrowingPath::Mark&& path) :
+            path(std::move(path))
+        { }
+
+        GrowingPath::Mark path;
+        // the iterations, if they are kept; else those read so far that a path goes on from
+        const KeptPaths::Paths* kept = nullptr;
+        KeptPaths::Paths read;
+        // how many of them were returned, and then how many are left to go on from
+        size_t next = 0;
+        bool all_returned = false;
+        // whether the path has the iteration that was tried last
+        bool extended = false;
+    };
+    std::vector<Level> levels;
+
+    // The path goes on: a level for the iterations that can follow it
+    void add_level(const GrowingPath& path);
+
+    // whether what the body lists depends on the element it starts at alone, and what it lists
+    bool keeps_iterations = false;
+    KeptPaths kept_iterations;
+
+    // Puts an iteration at the end of the path of the last level; false if that is not a new path
+    bool extend(GrowingPath& path, const PathBinding& iteration) const;
 };

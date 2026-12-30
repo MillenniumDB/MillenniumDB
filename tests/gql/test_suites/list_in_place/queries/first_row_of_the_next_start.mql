@@ -1,0 +1,2 @@
+MATCH p = ANY SHORTEST TRAIL (a WHERE a.v > 1) (-[e]->){1,2} (b)
+RETURN e, p

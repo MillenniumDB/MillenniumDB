@@ -54,24 +54,47 @@ std::unique_ptr<PathBinding> UnionPath::next()
         auto list = iters[current_iter]->next();
         if (list != nullptr) {
             return list;
-        } else {
-            iters[current_iter]->assign_nulls();
-            current_iter++;
-            if (current_iter < iters.size()) {
-                // a branch is begun once; then its boundary or a reset starts it again
-                if (!begun[current_iter]) {
-                    iters[current_iter]->begin(*parent_binding);
-                    begun[current_iter] = true;
-                } else if (!parent_boundary) {
-                    iters[current_iter]->reset();
-                }
-                if (parent_boundary) {
-                    iters[current_iter]->set_left_boundary(*parent_boundary);
-                }
-            }
         }
+        next_branch();
     }
     return nullptr;
+}
+
+void UnionPath::next_branch()
+{
+    iters[current_iter]->assign_nulls();
+    current_iter++;
+    if (current_iter < iters.size()) {
+        // a branch is begun once; then its boundary or a reset starts it again
+        if (!begun[current_iter]) {
+            iters[current_iter]->begin(*parent_binding);
+            begun[current_iter] = true;
+        } else if (!parent_boundary) {
+            iters[current_iter]->reset();
+        }
+        if (parent_boundary) {
+            iters[current_iter]->set_left_boundary(*parent_boundary);
+        }
+    }
+}
+
+void UnionPath::start_onto(GrowingPath& path)
+{
+    iters[current_iter]->start_onto(path);
+}
+
+bool UnionPath::next_onto(GrowingPath& path)
+{
+    while (current_iter < iters.size()) {
+        if (iters[current_iter]->next_onto(path)) {
+            return true;
+        }
+        next_branch();
+        if (current_iter < iters.size()) {
+            iters[current_iter]->start_onto(path);
+        }
+    }
+    return false;
 }
 
 void UnionPath::assign_nulls()

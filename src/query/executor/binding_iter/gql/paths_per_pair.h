@@ -58,7 +58,7 @@ public:
     // Then only the pairs of one start are kept at a time
     PathsPerPair(
         std::unique_ptr<BindingIter> child,
-        const PathToBinding& paths,
+        PathToBinding& paths,
         Selection selection,
         bool start_by_start,
         bool distinct = false
@@ -91,7 +91,7 @@ private:
     };
 
     std::unique_ptr<BindingIter> child;
-    const PathToBinding& paths;
+    PathToBinding& paths;
     const Selection selection;
     const bool start_by_start;
     // whether a row can hold a path that another row of its pair holds: the pattern matches one
@@ -145,7 +145,8 @@ private:
     }
 
     void clear();
-    Row current_row() const;
+    // the current row, to be kept
+    Row current_row();
     // whether a row with this number of edges would stay among the rows kept for its pair
     bool wanted(const Kept& of_pair, uint64_t edges) const;
     void keep(Row&& row);

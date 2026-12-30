@@ -47,7 +47,7 @@ PathsPerPair::Selection PathsPerPair::Selection::of(const PathMode& mode)
 
 PathsPerPair::PathsPerPair(
     std::unique_ptr<BindingIter> child,
-    const PathToBinding& paths,
+    PathToBinding& paths,
     Selection selection,
     bool start_by_start,
     bool distinct
@@ -88,8 +88,9 @@ void PathsPerPair::clear()
     child_ended = false;
 }
 
-PathsPerPair::Row PathsPerPair::current_row() const
+PathsPerPair::Row PathsPerPair::current_row()
 {
+    paths.build_values();
     Row row { paths.ends(), {}, {} };
     row.values.reserve(parent_binding->size);
     for (size_t i = 0; i < parent_binding->size; i++) {
@@ -214,6 +215,7 @@ bool PathsPerPair::_next()
                 of_pair.push_back(std::move(path));
             }
             count++;
+            paths.build_values();
             return true;
         }
         return false;

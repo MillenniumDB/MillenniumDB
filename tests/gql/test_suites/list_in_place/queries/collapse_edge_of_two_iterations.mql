@@ -1,0 +1,2 @@
+MATCH COLLAPSE TRAIL (a {name:"n0"}) (-[x]->){2} (b)
+RETURN x, b

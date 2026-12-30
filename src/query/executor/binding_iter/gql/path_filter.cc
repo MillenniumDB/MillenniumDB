@@ -1,5 +1,7 @@
 #include "path_filter.h"
 
+#include <algorithm>
+
 #include "graph_models/gql/conversions.h"
 #include "graph_models/gql/gql_model.h"
 #include "query/executor/binding_iter/binding_expr/binding_expr_printer.h"
@@ -10,10 +12,12 @@ using namespace GQL;
 PathFilter::PathFilter(
     std::unique_ptr<PathBindingIter> child_iter,
     std::vector<std::unique_ptr<BindingExpr>>&& filters,
+    std::set<VarId>&& read_vars,
     const std::vector<ExprProperty>& properties,
     const std::vector<VarId>& endpoint_edges
 ) :
     child_iter(std::move(child_iter)),
+    read_vars(std::move(read_vars)),
     filters(std::move(filters))
 {
     for (auto& edge : endpoint_edges) {
@@ -156,6 +160,12 @@ void PathFilter::assign_nulls()
 void PathFilter::assign_empty()
 {
     child_iter->assign_empty();
+}
+
+bool PathFilter::depends_on_boundary_alone(std::set<VarId>& vars) const
+{
+    return child_iter->depends_on_boundary_alone(vars)
+        && std::includes(vars.begin(), vars.end(), read_vars.begin(), read_vars.end());
 }
 
 void PathFilter::print(std::ostream& os, int indent, bool stats)

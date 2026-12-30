@@ -1,0 +1,2 @@
+MATCH TRAIL (a) (())*
+RETURN count(*) AS n

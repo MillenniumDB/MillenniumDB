@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "linear_pattern_path.h"
 #include "path_binding_iter.h"
 #include "query/executor/binding_iter.h"
 #include "query/rewriter/gql/op/var_type.h"
@@ -32,7 +33,7 @@ public:
     void _begin(Binding& parent_binding) override;
     void _reset() override;
     bool _next() override;
-    void assign_path_var(std::unique_ptr<PathBinding>& list);
+    void assign_path_var(const PathBinding& path);
     void assign_nulls() override;
 
     void print(std::ostream& os, int indent = 0, bool stats = false) const override;
@@ -45,15 +46,29 @@ public:
         uint64_t edges = 0;
     };
 
+    // Only after keep_path, as path()
     const Ends& ends() const
     {
         return current_ends;
     }
 
+    // A selector reads ends() or path() of each row, and keeps few of them. A list or a path value
+    // is stored until the query ends, so only build_values makes them, for the rows that it keeps;
+    // but those in read_before, which the conditions between the two read, are made for every row.
+    // To be called before begin
+    void keep_path(std::set<VarId>&& read_before)
+    {
+        path_kept = true;
+        read_before_selector = std::move(read_before);
+    }
+
+    // Puts the lists and the path value that the current row lacks into it (see keep_path)
+    void build_values();
+
     // The path of the current row, its elements with the variables that bind them
     const PathBinding& path() const
     {
-        return *current_path;
+        return current_path.get();
     }
 
     std::unique_ptr<PathBindingIter> child_iter;
@@ -68,7 +83,15 @@ private:
     // what something after the pattern reads: a path or a list that it does not read is not built
     std::shared_ptr<const std::set<VarId>> read_vars;
     bool build_path = false;
+    bool path_kept = false;
+    // The pattern, where it is one linear pattern and nothing reads or tests its path: the scan then
+    // leaves each row as it has to be, and no path is made
+    GQL::LinearPatternPath* plain_pattern = nullptr;
     std::set<VarId> built_lists;
+    // those that build_values makes
+    std::set<VarId> read_before_selector;
+    std::set<VarId> late_lists;
+    bool late_path = false;
 
     // TRAIL, ACYCLIC or SIMPLE: a path that breaks it is not a match
     const GQL::PathMode::Restrictor restrictor;
@@ -87,7 +110,8 @@ private:
 
     Ends current_ends;
 
-    std::unique_ptr<PathBinding> current_path;
+    // The iterators list the paths on this one
+    GrowingPath current_path;
 
     void restore_overwritten_values();
 
