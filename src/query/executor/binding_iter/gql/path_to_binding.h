@@ -52,11 +52,18 @@ public:
         return current_ends;
     }
 
-    // A selector reads ends() or path() of each row. To be called before begin
-    void keep_path()
+    // A selector reads ends() or path() of each row, and keeps few of them. A list or a path value
+    // is stored until the query ends, so only build_values makes them, for the rows that it keeps;
+    // but those in read_before, which the conditions between the two read, are made for every row.
+    // To be called before begin
+    void keep_path(std::set<VarId>&& read_before)
     {
         path_kept = true;
+        read_before_selector = std::move(read_before);
     }
+
+    // Puts the lists and the path value that the current row lacks into it (see keep_path)
+    void build_values();
 
     // The path of the current row, its elements with the variables that bind them
     const PathBinding& path() const
@@ -81,6 +88,10 @@ private:
     // leaves each row as it has to be, and no path is made
     GQL::LinearPatternPath* plain_pattern = nullptr;
     std::set<VarId> built_lists;
+    // those that build_values makes
+    std::set<VarId> read_before_selector;
+    std::set<VarId> late_lists;
+    bool late_path = false;
 
     // TRAIL, ACYCLIC or SIMPLE: a path that breaks it is not a match
     const GQL::PathMode::Restrictor restrictor;

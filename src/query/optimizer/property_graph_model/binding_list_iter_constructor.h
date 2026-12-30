@@ -149,7 +149,7 @@ private:
     // the conditions over the pattern, which ExtractExprs did not leave inside it, if there are any
     const std::vector<std::unique_ptr<Expr>>* where_over_pattern = nullptr;
     // what that WHERE has to put after its filter: the rows of each pair, from this PathToBinding
-    const PathToBinding* pattern_paths = nullptr;
+    PathToBinding* pattern_paths = nullptr;
     PathMode pattern_mode;
     bool pattern_distinct = false;
     bool pattern_start_by_start = false;

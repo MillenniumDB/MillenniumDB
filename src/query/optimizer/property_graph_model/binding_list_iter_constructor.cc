@@ -881,7 +881,7 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
         }
 
         if (per_pair && !search) {
-            paths->keep_path();
+            paths->keep_path(conditions_read(conditions).vars);
             if (conditions != nullptr) {
                 // after the conditions over the pattern: see visit(OpWhere)
                 pattern_paths = paths;

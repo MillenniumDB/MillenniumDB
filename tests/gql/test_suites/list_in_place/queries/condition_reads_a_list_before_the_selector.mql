@@ -1,0 +1,2 @@
+MATCH p = ANY SHORTEST TRAIL ((a {name:"n0"})-[f]->*(m)-[e]->(b) WHERE NOT (f = []))
+RETURN b, f, e, p

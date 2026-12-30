@@ -29,16 +29,26 @@ void PathToBinding::_begin(Binding& parent_binding)
     empty_list = GQL::Conversions::pack_list({});
 
     // the query is planned whole by now
-    build_path = path_var.has_value() && read_vars->count(*path_var);
+    const auto late = [this](VarId var) {
+        return path_kept && !read_before_selector.count(var);
+    };
+    const bool path_read = path_var.has_value() && read_vars->count(*path_var);
+    late_path = path_read && late(*path_var);
+    build_path = path_read && !late_path;
     built_lists.clear();
+    late_lists.clear();
     std::vector<bool> unread;
     for (auto& [var, type] : types) {
         if (!type.is_group()) {
             continue;
         }
-        if (read_vars->count(var)) {
+        const bool list_read = read_vars->count(var);
+        if (list_read && !late(var)) {
             built_lists.insert(var);
         } else {
+            if (list_read) {
+                late_lists.insert(var);
+            }
             unread.resize(std::max<size_t>(unread.size(), var.id + 1));
             unread[var.id] = true;
         }
@@ -140,6 +150,30 @@ bool PathToBinding::_next()
     }
 
     return true;
+}
+
+void PathToBinding::build_values()
+{
+    std::map<VarId, std::vector<ObjectId>> groups;
+    for (auto var : late_lists) {
+        overwritten_values.emplace_back(var, (*parent_binding)[var]);
+        groups[var];
+    }
+    if (!groups.empty()) {
+        for (auto& [element, vars] : current_path.get().elements) {
+            for (auto var : vars) {
+                if (auto group = groups.find(var); group != groups.end()) {
+                    group->second.push_back(element.id);
+                }
+            }
+        }
+    }
+    for (auto& [var, oids] : groups) {
+        parent_binding->add(var, GQL::Conversions::pack_list(oids));
+    }
+    if (late_path) {
+        assign_path_var(current_path.get());
+    }
 }
 
 void PathToBinding::assign_path_var(const PathBinding& path)
