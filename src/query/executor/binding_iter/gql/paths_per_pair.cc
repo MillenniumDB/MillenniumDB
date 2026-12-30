@@ -69,6 +69,9 @@ void PathsPerPair::_begin(Binding& _parent_binding)
 
 void PathsPerPair::_reset()
 {
+    // the rows returned were written over the row that the child left, where the variables of the
+    // union branches that do not match are null
+    child->assign_nulls();
     child->reset();
     clear();
 }
