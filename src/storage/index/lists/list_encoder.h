@@ -40,6 +40,7 @@ public:
         }
 
         std::vector<ObjectId> result;
+        result.reserve(list_size);
 
         for (uint64_t i = 0; i < list_size; ++i) {
             ObjectId elem;

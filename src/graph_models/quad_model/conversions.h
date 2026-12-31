@@ -171,7 +171,7 @@ inline std::vector<ObjectId> unpack_list(ObjectId oid)
         return ListEncoder::decode(list_str.data());
     }
     case ObjectId::MASK_LIST_TMP:
-        auto& str = tmp_manager.get_str(external_id);
+        auto str = tmp_manager.get_str(external_id);
         return ListEncoder::decode(str.data());
     }
     assert(false);

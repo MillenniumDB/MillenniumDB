@@ -77,7 +77,7 @@ bool UpdateExecutor::try_transform_inline(ObjectId& oid, std::vector<std::string
 bool UpdateExecutor::try_transform_tmp(ObjectId& oid, std::vector<std::string>& catalog_list, char split)
 {
     auto tmp_id = oid.id & ObjectId::MASK_EXTERNAL_ID;
-    auto& tmp_str = tmp_manager.get_str(tmp_id);
+    const std::string tmp_str(tmp_manager.get_str(tmp_id));
     auto old_tag_id = oid.get_value() >> Conversions::TMP_SHIFT;
 
     // if catalog doesn't have space left
