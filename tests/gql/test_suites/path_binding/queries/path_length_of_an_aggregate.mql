@@ -1,0 +1,2 @@
+MATCH p = (a {name:"N0"}) (-[:Follows]->){2} (b)
+RETURN path_length(max(p)) AS n

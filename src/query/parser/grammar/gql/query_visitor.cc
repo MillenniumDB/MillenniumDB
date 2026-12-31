@@ -1281,6 +1281,8 @@ std::any QueryVisitor::visitGqlOneArgScalarFunction(GQLParser::GqlOneArgScalarFu
                || ctx->oneArgNumericFunctionName()->CHARACTER_LENGTH())
     {
         current_expr = std::make_unique<ExprLength>(std::move(expr));
+    } else if (ctx->oneArgNumericFunctionName()->PATH_LENGTH()) {
+        current_expr = std::make_unique<ExprPathLength>(std::move(expr));
     } else {
         throw NotSupportedException(ctx->oneArgNumericFunctionName()->getText());
     }

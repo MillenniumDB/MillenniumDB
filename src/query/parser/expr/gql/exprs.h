@@ -45,6 +45,7 @@
 #include "query/parser/expr/gql/expr_floor.h" // IWYU pragma: export
 #include "query/parser/expr/gql/expr_ceil.h" // IWYU pragma: export
 #include "query/parser/expr/gql/expr_length.h" // IWYU pragma: export
+#include "query/parser/expr/gql/expr_path_length.h" // IWYU pragma: export
 #include "query/parser/expr/gql/expr_substr.h" // IWYU pragma: export
 #include "query/parser/expr/gql/expr_fold.h" // IWYU pragma: export
 #include "query/parser/expr/gql/expr_singletrim.h" // IWYU pragma: export

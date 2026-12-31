@@ -204,6 +204,11 @@ public:
         visit_expr_with_expr<ExprLength>(expr);
     }
 
+    void visit(GQL::ExprPathLength& expr) override
+    {
+        visit_expr_with_expr<ExprPathLength>(expr);
+    }
+
     void visit(GQL::ExprLn& expr) override
     {
         visit_expr_with_expr<ExprLn>(expr);

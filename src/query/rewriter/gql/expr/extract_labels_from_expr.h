@@ -273,6 +273,11 @@ public:
         tmp = expr.clone();
     }
 
+    void visit(GQL::ExprPathLength& expr)
+    {
+        tmp = expr.clone();
+    }
+
     void visit(GQL::ExprSubStr& expr)
     {
         tmp = expr.clone();
