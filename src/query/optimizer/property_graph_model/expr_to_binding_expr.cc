@@ -407,6 +407,12 @@ void ExprToBindingExpr::visit(ExprLength& expr)
     tmp = std::make_unique<BindingExprLength>(std::move(tmp));
 }
 
+void ExprToBindingExpr::visit(ExprPathLength& expr)
+{
+    expr.expr->accept_visitor(*this);
+    tmp = std::make_unique<BindingExprPathLength>(std::move(tmp));
+}
+
 void ExprToBindingExpr::visit(ExprSubStr& expr)
 {
     expr.expr->accept_visitor(*this);

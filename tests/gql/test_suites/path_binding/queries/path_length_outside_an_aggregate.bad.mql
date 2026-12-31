@@ -1,0 +1,2 @@
+MATCH p = (a {name:"N0"}) (-[:Follows]->){1,2} (b)
+RETURN path_length(p) AS n, count(*) AS c

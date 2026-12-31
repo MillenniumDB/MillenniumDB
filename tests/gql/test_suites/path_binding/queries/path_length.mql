@@ -1,0 +1,2 @@
+MATCH p = (a {_id:"U13"}) (~[]~){0,1} (b) (-[:Follows]->){0,1} (c)
+RETURN p, path_length(p) AS n

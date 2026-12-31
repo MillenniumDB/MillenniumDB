@@ -308,6 +308,13 @@ void ExprPrinter::visit(ExprLength& expr)
     os << ")";
 }
 
+void ExprPrinter::visit(ExprPathLength& expr)
+{
+    os << "PATH_LENGTH(";
+    expr.expr->accept_visitor(*this);
+    os << ")";
+}
+
 void ExprPrinter::visit(ExprSubStr& expr)
 {
     if (expr.left) {

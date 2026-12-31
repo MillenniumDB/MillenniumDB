@@ -287,6 +287,11 @@ void ExprReadCollector::visit(ExprLength& expr)
     expr.expr->accept_visitor(*this);
 }
 
+void ExprReadCollector::visit(ExprPathLength& expr)
+{
+    expr.expr->accept_visitor(*this);
+}
+
 void ExprReadCollector::visit(ExprFold& expr)
 {
     expr.expr->accept_visitor(*this);

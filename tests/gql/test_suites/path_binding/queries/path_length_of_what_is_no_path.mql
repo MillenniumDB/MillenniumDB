@@ -1,0 +1,2 @@
+MATCH (a {name:"N0"}) (-[e:Follows]->){2} (b {name:"N4"})
+RETURN path_length(e) AS of_list, path_length(a) AS of_node, path_length(a.name) AS of_text
