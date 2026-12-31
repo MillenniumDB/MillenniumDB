@@ -123,6 +123,7 @@ set(TEST_TARGETS
     sparql_service
     tensor_operations
     text_index_normalize_tokenize
+    tmp_manager
     variable_set
 )
 # Build targets

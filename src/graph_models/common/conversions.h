@@ -288,7 +288,7 @@ inline tensor::Tensor<T> unpack_tensor(ObjectId oid)
     }
     case tensor::Tensor<T>::get_tmp_mask(): {
         const uint64_t tmp_id = oid.id & ObjectId::MASK_EXTERNAL_ID;
-        const std::string& tensor_bytes = tmp_manager.get_str(tmp_id);
+        const auto tensor_bytes = tmp_manager.get_str(tmp_id);
         return tensor::Tensor<T>::from_bytes(tensor_bytes.data(), tensor_bytes.size());
     }
     default:

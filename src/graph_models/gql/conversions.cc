@@ -303,7 +303,7 @@ std::vector<ObjectId> Conversions::unpack_list(ObjectId oid)
         return ListEncoder::decode(list_str.data());
     }
     case ObjectId::MASK_LIST_TMP: {
-        auto& str = tmp_manager.get_str(external_id);
+        auto str = tmp_manager.get_str(external_id);
         return ListEncoder::decode(str.data());
     }
     }
@@ -313,8 +313,10 @@ std::vector<ObjectId> Conversions::unpack_list(ObjectId oid)
 
 ObjectId Conversions::pack_path(const std::vector<ObjectId>& oid_list)
 {
-    ObjectId path_oid = pack_list(oid_list);
-    return ObjectId((path_oid.id & ~ObjectId::TYPE_MASK) | ObjectId::MASK_GQL_PATH);
+    // unlike a list, a path is never stored in the graph, so it is not looked up there
+    auto buffer = get_query_ctx().get_buffer1();
+    auto path_byte_size = ListEncoder::encode(oid_list, buffer);
+    return ObjectId(ObjectId::MASK_GQL_PATH | tmp_manager.get_bytes_id(buffer, path_byte_size));
 }
 
 std::vector<ObjectId> Conversions::unpack_path(ObjectId oid)
