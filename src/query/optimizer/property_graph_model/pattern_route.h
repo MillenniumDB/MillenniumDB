@@ -24,8 +24,8 @@ class OpLinearPattern;
 // The iterators list the paths of any other pattern, and PathsPerPair keeps what the selector asks
 // of each pair, from the paths listed: every path (see walks), or for SHORTEST k and ANY k over
 // walks with an unbounded quantifier the first k walks that each quantifier keeps of an element
-// (by_element). Elsewhere over such walks, ALL SHORTEST, SHORTEST k, SHORTEST k GROUP and ANY k get
-// what the quantifier finds, and no PathsPerPair
+// (by_element). Elsewhere over such walks the planner refuses ALL SHORTEST, SHORTEST k, SHORTEST k
+// GROUP and ANY k: the paths listed may not hold those they ask for
 struct PatternRoute {
     // What the conditions over the pattern read: those that ExtractExprs did not leave inside it
     struct Conditions {

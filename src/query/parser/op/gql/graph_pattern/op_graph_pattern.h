@@ -61,8 +61,8 @@ public:
     // iterations_alike), from the first k walks that each quantifier keeps of an element, and ALL
     // SHORTEST and SHORTEST k GROUP over walks that a search finds the shortest of (see
     // searches_shortest_walks), where the planner can search the pattern by state (PatternRoute).
-    // Over other walks with an unbounded quantifier they select nothing: their rows are the paths
-    // that a quantifier finds going on from an element only the first time it reaches it
+    // The planner refuses them over other walks with an unbounded quantifier, which goes on from an
+    // element only the first time it reaches it: the paths listed may not hold those they ask for
     bool selects_per_pair() const
     {
         return mode.one_path_per_pair()

@@ -6,6 +6,7 @@
 #include "graph_models/gql/comparisons.h"
 #include "graph_models/gql/conversions.h"
 #include "graph_models/gql/gql_model.h"
+#include "query/exceptions.h"
 #include "query/executor/binding_iter/aggregation/aggregation.h"
 #include "query/executor/binding_iter/binding_expr/binding_expr_var.h"
 #include "query/executor/binding_iter/distinct_hash.h"
@@ -794,6 +795,12 @@ void PathBindingIterConstructor::visit(OpGraphPattern& op_graph_pattern)
         const bool per_pair = pattern_route.search
                            || (op_graph_pattern.selects_per_pair()
                                && (one_per_pair || !unbounded_walks || pattern_route.by_element));
+        // Where nothing selects, the walks listed may not hold those that the selector asks for
+        if (mode.selector != PathMode::ALL && !per_pair) {
+            throw NotSupportedException(
+                "this selector over this pattern without an upper bound, TRAIL, ACYCLIC or SIMPLE"
+            );
+        }
         one_per_pair_selector = per_pair;
 
         // ALL, which is the default, wants every path that keeps the restrictor, and every walk
