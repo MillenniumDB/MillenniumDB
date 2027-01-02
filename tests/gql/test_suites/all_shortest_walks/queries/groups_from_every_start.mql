@@ -1,0 +1,2 @@
+MATCH SHORTEST 2 GROUP (a) (<-[:E]-)+ (b {name:"x0"})
+RETURN a.name AS a, count(*) AS n GROUP BY a

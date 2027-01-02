@@ -41,6 +41,17 @@ public:
         return path_count > 1 && (selector == ANY || selector == SHORTEST_PATH_COUNT);
     }
 
+    // ALL SHORTEST and SHORTEST k GROUP return every path whose number of edges is among the least
+    // shortest_lengths() of its first and last element: one for ALL SHORTEST, k for SHORTEST k GROUP
+    bool selects_shortest_lengths() const
+    {
+        return selector == ALL_SHORTEST || selector == SHORTEST_GROUP_COUNT;
+    }
+    uint64_t shortest_lengths() const
+    {
+        return selector == SHORTEST_GROUP_COUNT ? path_count : 1;
+    }
+
     // TRAIL, ACYCLIC and SIMPLE: the iterators list every path that keeps the restrictor
     bool restricted() const
     {

@@ -117,6 +117,7 @@ set(TEST_TARGETS
     iri_prefixes-test
     path_binding
     pattern_route
+    pattern_search
     pattern_shape
     regular_path_expr_to_rpq_dfa
     scsu-test

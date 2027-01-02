@@ -1,0 +1,139 @@
+S0 :N name:"s0"
+U0 :N name:"u0"
+V0 :N name:"v0"
+S1 :N name:"s1"
+U1 :N name:"u1"
+V1 :N name:"v1"
+S2 :N name:"s2"
+U2 :N name:"u2"
+V2 :N name:"v2"
+S3 :N name:"s3"
+T :N name:"t"
+C0 :N name:"c0"
+C1 :N name:"c1"
+C2 :N name:"c2"
+X0 :N name:"x0"
+X1 :N name:"x1"
+X2 :N name:"x2"
+X3 :N name:"x3"
+P :N name:"p"
+P2 :N name:"p2"
+M1 :N name:"m1"
+M2 :N name:"m2"
+H :N name:"h"
+Q0 :N name:"q0"
+Q1 :N name:"q1"
+Q2 :N name:"q2"
+R :N name:"r"
+LA :N name:"la"
+LN :N name:"ln"
+LM :N name:"lm"
+B0 :N name:"b0"
+B1 :N name:"b1"
+B2 :N name:"b2"
+B3 :N name:"b3"
+B4 :N name:"b4"
+B5 :N name:"b5"
+B6 :N name:"b6"
+K0 :N name:"k0"
+K1 :N name:"k1"
+K2 :N name:"k2"
+K3 :N name:"k3"
+K4 :N name:"k4"
+Z0 :N name:"z0"
+Z1 :N name:"z1"
+ZQ :N name:"zq"
+ZM :N name:"zm"
+ZT :N name:"zt"
+S0->U0 :E ts:1
+U0->S1 :E ts:3
+S0->V0 :E ts:2
+V0->S1 :E ts:4
+S1->U1 :E ts:5
+U1->S2 :E ts:7
+S1->V1 :E ts:6
+V1->S2 :E ts:8
+S2->U2 :E ts:9
+U2->S3 :E ts:11
+S2->V2 :E ts:10
+V2->S3 :E ts:12
+S3->T :E ts:13
+C0->C1 :E ts:1
+C1->C0 :E ts:2
+C0->C2 :E ts:3
+C2->C0 :E ts:4
+C1->C2 :F ts:5
+X0->X1 :E
+X1->X2 :E
+X1->X2 :E
+X2->X3 :E
+X0->X2 :F
+P->H :E ts:10
+P->H :E ts:20
+P2->M1 :E ts:1
+P2->M2 :E ts:2
+M1->H :E ts:15
+M2->H :E ts:25
+H->Q1 :E ts:1
+H->Q2 :E ts:2
+H->Q0 :E ts:3
+H->Q1 :E ts:4
+H->Q2 :E ts:5
+H->Q0 :E ts:6
+H->Q1 :E ts:7
+H->Q2 :E ts:8
+H->Q0 :E ts:9
+H->Q1 :E ts:10
+H->Q2 :E ts:11
+H->Q0 :E ts:12
+H->Q1 :E ts:13
+H->Q2 :E ts:14
+H->Q0 :E ts:15
+H->Q1 :E ts:16
+H->Q2 :E ts:17
+H->Q0 :E ts:18
+H->Q1 :E ts:19
+H->Q2 :E ts:20
+H->Q0 :E ts:21
+H->Q1 :E ts:22
+H->Q2 :E ts:23
+H->Q0 :E ts:24
+H->Q1 :E ts:25
+H->Q2 :E ts:26
+H->Q0 :E ts:27
+H->Q1 :E ts:28
+H->Q2 :E ts:29
+H->Q0 :E ts:30
+H->Q1 :E ts:31
+H->Q2 :E ts:32
+H->Q0 :E ts:33
+H->Q1 :E ts:34
+Q0->R :E ts:100
+Q1->R :E ts:100
+Q2->R :E ts:100
+LA->LN :F
+LA->LM :E
+LM->LN :F
+B0->B1 :E
+B1->B2 :E
+B0->B3 :F
+B3->B2 :G
+B2->B4 :E
+B2->B5 :H
+B4->B6 :H
+K0->K1 :E
+K0->K2 :E
+K1->K3 :F
+K3->K4 :G
+K2->K4 :E
+Z0->Z1 :E ts:1
+Z1->ZT :E ts:2
+Z0->ZQ :F ts:5
+ZQ->ZM :F ts:6
+ZM->ZT :E ts:7
+M3 :N name:"m3"
+M1->M3 :E ts:5
+M3->H :E ts:8
+M4 :N name:"m4"
+M3->M4 :E ts:6
+M4->H :E ts:7

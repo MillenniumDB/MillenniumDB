@@ -58,14 +58,45 @@ public:
     // SHORTEST and SHORTEST 1 do. ALL SHORTEST, SHORTEST k, SHORTEST k GROUP and ANY k do, from
     // every path listed: under TRAIL, ACYCLIC or SIMPLE, and over walks when the pattern is
     // bounded. SHORTEST k and ANY k also do over walks whose quantifiers repeat alike (see
-    // iterations_alike), from the first k walks that each quantifier keeps of an element. Over
-    // other walks with an unbounded quantifier they select nothing: their rows are the paths that a
-    // quantifier finds going on from an element only the first time it reaches it
+    // iterations_alike), from the first k walks that each quantifier keeps of an element, and ALL
+    // SHORTEST and SHORTEST k GROUP over walks that a search finds the shortest of (see
+    // searches_shortest_walks), where the planner can search the pattern by state (PatternRoute).
+    // The planner refuses them over other walks with an unbounded quantifier, which goes on from an
+    // element only the first time it reaches it: the paths listed may not hold those they ask for
     bool selects_per_pair() const
     {
         return mode.one_path_per_pair()
             || (mode.selector != PathMode::ALL && (mode.restricted() || bounded()))
-            || (mode.k_paths_per_pair() && iterations_alike());
+            || (mode.k_paths_per_pair() && iterations_alike())
+            || (mode.selects_shortest_lengths() && searches_shortest_walks());
+    }
+
+    // Whether a search of the pattern's states finds every shortest walk of each pair, as PatternSearch
+    // does under ALL SHORTEST, and the walks of the k least numbers of edges under SHORTEST k GROUP:
+    // it must run each quantifier itself, its body as one step that returns every path of the body
+    // once, and no state may lead to itself with no edge more. Not where a step runs a quantifier
+    // with its own iterators, which keep what they find (PatternShape): inside the body of another
+    // quantifier, or in a union that starts the path; not where a body may match a path in two ways
+    // (by the rule of may_repeat_paths), which a quantifier would return once; and not where an
+    // iteration of a quantifier without an upper bound may add no edge. A WHERE that a quantifier is
+    // under makes it part of a step too, but the rewriter moves most conditions into the elements
+    // they read, so the planner checks that (PatternRoute). It may find a walk more than once (see
+    // may_add_no_edge)
+    bool searches_shortest_walks() const
+    {
+        std::map<VarId, uint64_t> names;
+        count_names(*op, names);
+        bool at_start = true;
+        return searches_shortest_walks(*op, names, false, at_start);
+    }
+
+    // Whether an iteration of a quantifier of the pattern may add no edge, such as one over a node. It
+    // leaves the path as it was. The quantifier returns that path once (Repetition), but a search
+    // reaches the end of the quantifier with it once for each way to place such iterations: with two
+    // numbers of them, or among the others in another order
+    bool may_add_no_edge() const
+    {
+        return may_add_no_edge(*op);
     }
 
     // Whether each iteration of every quantifier of the pattern adds as many edges as any other of
@@ -329,6 +360,152 @@ private:
             in_a_row = 0;
         }
         return false;
+    }
+
+    // The fewest edges of a path of a part, and whether one may start or end at an edge, as under
+    // MATCH COLLAPSE, where the first or last node of a linear pattern is off the path: two parts
+    // that meet at an edge share it. A part of another kind, such as a quantifier, is taken as one
+    // that may have no edge
+    struct Span {
+        uint64_t least = 0;
+        bool from_edge = true;
+        bool to_edge = true;
+    };
+
+    static Span span_of(const Op& part)
+    {
+        if (auto* linear_pattern = dynamic_cast<const OpLinearPattern*>(&part)) {
+            const auto& elements = linear_pattern->patterns;
+            if (elements.empty()) {
+                return {};
+            }
+            Span span { 0, is_node_off_path(elements.front()), is_node_off_path(elements.back()) };
+            for (auto& element : elements) {
+                span.least += dynamic_cast<const OpEdge*>(element.get()) != nullptr;
+            }
+            return span;
+        }
+        std::optional<Span> span;
+        if (auto* sequence = dynamic_cast<const OpBasicGraphPattern*>(&part)) {
+            for (auto& pattern : sequence->patterns) {
+                const Span next = span_of(*pattern);
+                if (!span) {
+                    span = next;
+                    continue;
+                }
+                const uint64_t shared = span->to_edge && next.from_edge ? 1 : 0;
+                span->least = std::max(span->least + next.least, shared) - shared;
+                span->to_edge = next.to_edge;
+            }
+        } else if (auto* path_union = dynamic_cast<const OpPathUnion*>(&part)) {
+            for (auto& branch : path_union->op_list) {
+                const Span next = span_of(*branch);
+                if (!span) {
+                    span = next;
+                    continue;
+                }
+                span->least = std::min(span->least, next.least);
+                span->from_edge |= next.from_edge;
+                span->to_edge |= next.to_edge;
+            }
+        } else if (auto* where = dynamic_cast<const OpWhere*>(&part)) {
+            span = span_of(*where->op);
+        } else if (auto* nested = dynamic_cast<const OpGraphPattern*>(&part)) {
+            span = span_of(*nested->op);
+        }
+        return span.value_or(Span {});
+    }
+
+    static bool is_node_off_path(const std::unique_ptr<Op>& element)
+    {
+        auto* node = dynamic_cast<const OpNode*>(element.get());
+        return node != nullptr && !node->on_path;
+    }
+
+    // Whether an iteration of the quantifier may add no edge. One that starts at an edge shares it with
+    // the path before: with the iteration before, if one may end at an edge, or, when no iteration is
+    // needed, with what comes before the quantifier
+    static bool adds_no_edge(const OpRepetition& repetition)
+    {
+        const Span body = span_of(*repetition.op);
+        const bool shares = body.from_edge && (body.to_edge || repetition.lower == 0);
+        return body.least <= (shares ? 1 : 0);
+    }
+
+    static bool may_add_no_edge(const Op& part)
+    {
+        const auto any_may = [](const std::vector<std::unique_ptr<Op>>& parts) {
+            return std::any_of(parts.begin(), parts.end(), [](const auto& part) {
+                return may_add_no_edge(*part);
+            });
+        };
+        if (auto* repetition = dynamic_cast<const OpRepetition*>(&part)) {
+            return adds_no_edge(*repetition) || may_add_no_edge(*repetition->op);
+        }
+        if (auto* sequence = dynamic_cast<const OpBasicGraphPattern*>(&part)) {
+            return any_may(sequence->patterns);
+        }
+        if (auto* path_union = dynamic_cast<const OpPathUnion*>(&part)) {
+            return any_may(path_union->op_list);
+        }
+        if (auto* where = dynamic_cast<const OpWhere*>(&part)) {
+            return may_add_no_edge(*where->op);
+        }
+        if (auto* nested = dynamic_cast<const OpGraphPattern*>(&part)) {
+            return nested->may_add_no_edge();
+        }
+        return false;
+    }
+
+    // in_step: the part is in a step that runs its quantifiers with its own iterators
+    // at_start: no linear pattern came before the part in the path, so a union is read whole there
+    static bool searches_shortest_walks(
+        const Op& part,
+        const std::map<VarId, uint64_t>& names,
+        bool in_step,
+        bool& at_start
+    )
+    {
+        if (auto* repetition = dynamic_cast<const OpRepetition*>(&part)) {
+            uint64_t in_a_row = 0;
+            if (in_step || may_repeat_paths(*repetition->op, names, in_a_row)) {
+                return false;
+            }
+            // from the lower bound on, the count is the same, so a state would lead to itself
+            if (!repetition->upper.has_value() && adds_no_edge(*repetition)) {
+                return false;
+            }
+            return searches_shortest_walks(*repetition->op, names, true, at_start);
+        }
+        if (auto* sequence = dynamic_cast<const OpBasicGraphPattern*>(&part)) {
+            for (const auto& pattern : sequence->patterns) {
+                if (!searches_shortest_walks(*pattern, names, in_step, at_start)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (auto* path_union = dynamic_cast<const OpPathUnion*>(&part)) {
+            const bool read_whole = in_step || at_start;
+            for (const auto& branch : path_union->op_list) {
+                bool branch_at_start = at_start;
+                if (!searches_shortest_walks(*branch, names, read_whole, branch_at_start)) {
+                    return false;
+                }
+            }
+            at_start = false;
+            return true;
+        }
+        if (auto* where = dynamic_cast<const OpWhere*>(&part)) {
+            return searches_shortest_walks(*where->op, names, in_step, at_start);
+        }
+        if (auto* nested = dynamic_cast<const OpGraphPattern*>(&part)) {
+            return searches_shortest_walks(*nested->op, names, in_step, at_start);
+        }
+        if (dynamic_cast<const OpLinearPattern*>(&part) != nullptr) {
+            at_start = false;
+        }
+        return true;
     }
 
     // Whether each match of the part names a variable that nothing outside the part names

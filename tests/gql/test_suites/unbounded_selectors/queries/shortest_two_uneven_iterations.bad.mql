@@ -1,0 +1,2 @@
+MATCH SHORTEST 2 (a {name:"s0"}) (-[:E]-> | -[:E]->()-[:E]->)+ (b {name:"s3"})
+RETURN count(*) AS n

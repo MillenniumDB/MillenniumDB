@@ -1,0 +1,2 @@
+MATCH p = ALL SHORTEST (a {name:"la"}) ( -[f:F]-> | (-[]->)+ (-[:F]->)* )
+RETURN p

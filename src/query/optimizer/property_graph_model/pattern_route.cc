@@ -28,6 +28,9 @@ public:
     // not from the state. A variable bound before the pattern has one value in every state
     bool by_state = true;
 
+    // a quantifier under a WHERE, which makes it part of a step (PatternShape)
+    bool quantifier_under_where = false;
+
     // the variables of the linear patterns, but those bound before the pattern
     std::set<VarId> vars;
     // those of them inside a quantifier
@@ -47,7 +50,9 @@ public:
         } else if (auto* nested = dynamic_cast<const OpGraphPattern*>(&op)) {
             walk(*nested->op);
         } else if (auto* where = dynamic_cast<const OpWhere*>(&op)) {
+            wheres++;
             walk(*where->op);
+            wheres--;
         } else if (auto* path_union = dynamic_cast<const OpPathUnion*>(&op)) {
             // a variable in two branches is not in two steps of a path
             const auto vars_before_union = vars;
@@ -62,6 +67,7 @@ public:
             vars = std::move(vars_after_union);
         } else if (auto* repetition = dynamic_cast<const OpRepetition*>(&op)) {
             has_quantifier = true;
+            quantifier_under_where |= wheres > 0;
             depth++;
             quantifiers++;
             walk(*repetition->op);
@@ -75,9 +81,11 @@ public:
 private:
     const std::set<VarId>& vars_before_pattern;
 
-    // how many quantifiers and unions the walk is inside of, and how many quantifiers
+    // how many quantifiers and unions the walk is inside of, how many quantifiers, and how many
+    // WHEREs
     int depth = 0;
     int quantifiers = 0;
+    int wheres = 0;
 
     bool seen_linear_pattern = false;
 
@@ -141,13 +149,28 @@ PatternRoute PatternRoute::of(
     route.last_var = walk.last_var;
 
     // With a restrictor, what can follow a path depends on what the path has used, not on its
-    // state. Without a quantifier the iterators list every path, at no more cost
+    // state. Without a quantifier the iterators list every path, at no more cost.
+    //
+    // ALL SHORTEST keeps every path of a pair with the fewest edges, and SHORTEST k GROUP those with
+    // the k fewest numbers of edges. The search finds them where
+    // OpGraphPattern::searches_shortest_walks says it can, and no quantifier is under a WHERE. So it
+    // does when every quantifier has an upper bound: the iterators would list every walk for
+    // PathsPerPair to keep the shortest, as they do where the search cannot take the pattern (see
+    // walks). They also do when every quantifier has an upper bound and an iteration of one may add
+    // no edge: they return each walk once, where the search would find it once for each way to
+    // place such iterations (OpGraphPattern::may_add_no_edge), as many as the bound allows
     const auto& mode = pattern.mode;
     const bool restricted = mode.restricted();
-    route.search = mode.one_path_per_pair() && !restricted && walk.has_quantifier && walk.by_state;
+    const bool listed_once = pattern.bounded() && pattern.may_add_no_edge();
+    const bool all_shortest = mode.selects_shortest_lengths() && pattern.searches_shortest_walks()
+                           && !walk.quantifier_under_where && !listed_once;
+    route.search = (mode.one_path_per_pair() || all_shortest) && !restricted && walk.has_quantifier
+                && walk.by_state;
 
-    // A condition over the pattern filters rows. After the search there is one row for each pair,
-    // so it may only read the two ends: of anything else, and of the path, it would see one of many
+    // A condition over the pattern filters rows, and comes before the selector. After the search
+    // a pair has the rows that the selector keeps, so it may only read the two ends, which hold
+    // for every path of a pair or for none: of anything else, and of the path, it would see some
+    // of many
     if (conditions.aggregate) {
         route.search = false;
     }

@@ -1,0 +1,2 @@
+MATCH COLLAPSE p = ALL SHORTEST (a {name:"z0"}) ( ( -[x]->()-[y]-> WHERE x.ts < y.ts )+ | -[:F]->()-[:F]->(m) ) -[z]-> (b)
+RETURN p

@@ -11,6 +11,7 @@
 #include "graph_models/gql/comparisons.h"
 #include "graph_models/gql/conversions.h"
 #include "linear_pattern_path.h"
+#include "macros/likely.h"
 #include "path_filter.h"
 #include "query/exceptions.h"
 #include "query/executor/binding_iter/binding_expr/binding_expr_term.h"
@@ -221,13 +222,15 @@ PatternSearch::PatternSearch(
     std::unique_ptr<PathBindingIter> source,
     bool one_node_starts,
     PatternAutomaton automaton,
-    bool shortest,
+    Selection selection,
     std::optional<PatternEnds> ends
 ) :
     source(std::move(source)),
     one_node_starts(one_node_starts),
     automaton(std::move(automaton)),
-    shortest(shortest),
+    shortest(selection.kind != Selection::ANY),
+    all_shortest(selection.kind == Selection::ALL_SHORTEST),
+    kept_lengths(all_shortest ? selection.groups : 1),
     seen(0, SeenHash { this }, SeenEqual { this }),
     ends(std::move(ends))
 {
@@ -335,16 +338,29 @@ void PatternSearch::clear_search()
 {
     if (states.size() * 64 < seen.bucket_count()) {
         for (uint32_t i = 0; i < states.size(); i++) {
-            seen.erase(key_of_state(i));
+            Key key = key_of_state(i);
+            seen.erase(key);
+            if (kept_lengths != 1) {
+                key.length = 0;
+                lengths_settled.erase(key);
+            }
         }
     } else {
         seen.clear();
+        lengths_settled.clear();
     }
     states.clear();
+    ways.clear();
+    groups.clear();
     piece_words.clear();
     fifo.clear();
     by_length = {};
     ends_answered = 0;
+    ends_reached = 0;
+    ends_length = 0;
+    ends_found.clear();
+    next_end = 0;
+    chain.clear();
     taken.clear();
 }
 
@@ -393,10 +409,18 @@ uint64_t PatternSearch::rank_of(uint32_t position, uint64_t count) const
     return bounds.bounded ? count : std::min(count, bounds.lower);
 }
 
-PatternSearch::Key PatternSearch::key_of(uint32_t position, const PathElement& element, uint64_t count) const
+PatternSearch::Key
+    PatternSearch::key_of(uint32_t position, const PathElement& element, uint64_t count, uint64_t edges) const
 {
     const int32_t loop = automaton.loop_at[position];
-    return { position, element, loop < 0 ? 0 : std::min(count, automaton.loops[loop].lower) };
+    // Under SHORTEST k GROUP a state is expanded once for each of its k least numbers of edges (see
+    // push_way), unless k is 1, as it is for ALL SHORTEST
+    const uint64_t of_length = kept_lengths != 1 ? edges : 0;
+    // Under ALL SHORTEST each count of a bounded loop is a state of its own (see push_way)
+    if (all_shortest && loop >= 0 && automaton.loops[loop].bounded) {
+        return { position, element, count, of_length };
+    }
+    return { position, element, loop < 0 ? 0 : std::min(count, automaton.loops[loop].lower), of_length };
 }
 
 uint32_t PatternSearch::layout_of(const PathBinding& piece, size_t step)
@@ -483,23 +507,27 @@ PathElement PatternSearch::element_of(uint32_t index) const
 
 PatternSearch::Key PatternSearch::key_of_state(uint32_t index) const
 {
-    return key_of(states[index].position, element_of(index), states[index].count);
+    const State& state = states[index];
+    return key_of(state.position, element_of(index), state.count, state.length);
 }
 
 // Below the lower bound of its loop the count is part of the state: a path that is too short does
 // not rule out a longer one. From the lower bound on, the state with fewer iterations can do all
 // that one with more can: with an upper bound it has more iterations left, without one the count
 // does not matter.
-void PatternSearch::push(const Arrival& arrival, const PathBinding* piece, size_t step)
+uint32_t PatternSearch::push(const Arrival& arrival, const PathBinding* piece, size_t step)
 {
+    if (all_shortest) {
+        return push_way(arrival, piece, step);
+    }
     // ANY: a state is settled when it is first reached. ANY SHORTEST: when it is taken from the
     // queue, as a shorter path may still reach it
     const uint64_t rank = rank_of(arrival.position, arrival.count);
-    const Key key = key_of(arrival.position, arrival.element, arrival.count);
+    const Key key = key_of(arrival.position, arrival.element, arrival.count, arrival.length);
     const auto found = seen.find(key);
     Seen* entry = found == seen.end() ? nullptr : &found->second;
     if (entry != nullptr && entry->settled <= rank) {
-        return;
+        return NONE;
     }
     // A path that waits with no more edges and no higher count will do all that this one can, and
     // no later: without this a busy node would queue a state for every pair of its edges. Only the
@@ -508,10 +536,81 @@ void PatternSearch::push(const Arrival& arrival, const PathBinding* piece, size_
     if (shortest && entry != nullptr && entry->waiting_length <= arrival.length
         && entry->waiting_count <= rank)
     {
-        return;
+        return NONE;
     }
+    const uint32_t index = add_state(arrival, piece, step, hash_of(key));
+    const uint64_t length = arrival.length;
+    if (entry == nullptr) {
+        // the first state of its key, by which the table keeps the key
+        entry = &seen.try_emplace(index).first->second;
+    }
+    if (!shortest) {
+        entry->settled = rank;
+    } else if (length < entry->waiting_length
+               || (length == entry->waiting_length && rank < entry->waiting_count))
+    {
+        entry->waiting_length = length;
+        entry->waiting_count = rank;
+    }
+    if (shortest) {
+        by_length.push({ length, index });
+    } else {
+        fifo.push_back(index);
+    }
+    return index;
+}
+
+// ALL SHORTEST: the paths of a state with more iterations are not those of one with fewer, so with
+// an upper bound each count is a state of its own (see key_of), and a path is left out only when the
+// state was reached with fewer edges.
+//
+// SHORTEST k GROUP, unless k is 1: each number of edges with which a state is reached has an entry of
+// its own, and a path is left out once the state was expanded with k smaller numbers (see
+// settle_length). Until then every number of edges is queued: those beyond the k least are left out
+// when they are taken from the queue, as the smaller ones are expanded first
+uint32_t PatternSearch::push_way(const Arrival& arrival, const PathBinding* piece, size_t step)
+{
+    const Key key = key_of(arrival.position, arrival.element, arrival.count, arrival.length);
+    const auto found = seen.find(key);
+    Seen* entry = found == seen.end() ? nullptr : &found->second;
+    if ((entry != nullptr && entry->waiting_length < arrival.length) || past_ends(arrival.length)) {
+        return NONE;
+    }
+    if (kept_lengths != 1 && entry == nullptr && lengths_settled_of(key) >= kept_lengths) {
+        return NONE;
+    }
+    const uint32_t index = add_state(arrival, piece, step, hash_of(key));
+    const uint64_t length = arrival.length;
+    ways.emplace_back();
+    if (entry != nullptr && entry->waiting_length == length) {
+        // another way in with the least edges, listed after the first, which is queued
+        const uint32_t first = found->first;
+        ways[index].next = ways[first].next;
+        ways[first].next = index;
+        stat_ways++;
+        return index;
+    }
+    if (entry != nullptr) {
+        // a shorter way in, to a state that was not expanded yet, as the queue gives the states in
+        // the order of their edges: the ways before it are of no shortest path
+        assert(entry->settled == UINT64_MAX);
+        seen.erase(found);
+    } else if (kept_lengths == 1 && arrival.position == automaton.last_position && ends_known
+               && !arrival.element.is_edge && end_ids.count(arrival.element.id.id))
+    {
+        ends_reached++;
+        ends_length = std::max(ends_length, length);
+    }
+    seen.try_emplace(index).first->second.waiting_length = length;
+    by_length.push({ length, index });
+    return index;
+}
+
+uint32_t
+    PatternSearch::add_state(const Arrival& arrival, const PathBinding* piece, size_t step, uint32_t hash)
+{
     const uint64_t end = arrival.element.id.id;
-    State state { arrival.parent, arrival.position, 0, hash_of(key), 0, end, arrival.count, arrival.length };
+    State state { arrival.parent, arrival.position, 0, hash, 0, end, arrival.count, arrival.length };
     if (piece == nullptr || piece->elements.empty()) {
         // a start has a piece: its path from the source
         const State& parent = states[arrival.parent];
@@ -526,26 +625,9 @@ void PatternSearch::push(const Arrival& arrival, const PathBinding* piece, size_
         }
     }
     const auto index = static_cast<uint32_t>(states.size());
-    const uint64_t length = state.length;
     states.push_back(state);
-    if (entry == nullptr) {
-        // the first state of its key, by which the table keeps the key
-        entry = &seen.try_emplace(index).first->second;
-    }
-    if (!shortest) {
-        entry->settled = rank;
-    } else if (length < entry->waiting_length
-               || (length == entry->waiting_length && rank < entry->waiting_count))
-    {
-        entry->waiting_length = length;
-        entry->waiting_count = rank;
-    }
     stat_states++;
-    if (shortest) {
-        by_length.push({ length, index });
-    } else {
-        fifo.push_back(index);
-    }
+    return index;
 }
 
 bool PatternSearch::pop(uint32_t& index)
@@ -557,6 +639,9 @@ bool PatternSearch::pop(uint32_t& index)
         index = fifo.front();
         fifo.pop_front();
         return true;
+    }
+    if (all_shortest) {
+        return pop_way(index);
     }
     // in order of length, and of arrival among paths of one length
     while (!by_length.empty()) {
@@ -572,6 +657,56 @@ bool PatternSearch::pop(uint32_t& index)
         return true;
     }
     return false;
+}
+
+bool PatternSearch::pop_way(uint32_t& index)
+{
+    while (!by_length.empty()) {
+        index = by_length.top().second;
+        by_length.pop();
+        // a shorter way in came after this one was queued
+        const Key key = key_of_state(index);
+        const auto found = seen.find(key);
+        if (found->first != index) {
+            continue;
+        }
+        if (kept_lengths != 1 && !settle_length(index, key)) {
+            continue;
+        }
+        found->second.settled = 0;
+        return true;
+    }
+    return false;
+}
+
+uint32_t PatternSearch::lengths_settled_of(Key key) const
+{
+    key.length = 0;
+    const auto found = lengths_settled.find(key);
+    return found == lengths_settled.end() ? 0 : found->second;
+}
+
+// The queue gives the states in the order of their edges, so the numbers of edges of a state that are
+// expanded before this one are all its numbers below this one's: if they are k, this one is not
+// among its k least
+bool PatternSearch::settle_length(uint32_t index, Key key)
+{
+    key.length = 0;
+    uint32_t& settled = lengths_settled[key];
+    if (settled >= kept_lengths) {
+        return false;
+    }
+    if (++settled > 1) {
+        stat_later_lengths++;
+    }
+    const State& state = states[index];
+    if (settled == kept_lengths && state.position == automaton.last_position && ends_known
+        && !key.element.is_edge && end_ids.count(key.element.id.id))
+    {
+        ends_reached++;
+        ends_length = std::max(ends_length, state.length);
+    }
+    return true;
 }
 
 std::vector<bool> PatternSearch::meeting_positions(const PatternAutomaton& automaton)
@@ -737,8 +872,7 @@ void PatternSearch::expand(uint32_t index)
             auto take = [&](PathBinding&& piece) {
                 stat_pieces++;
                 if (piece.elements.empty()) {
-                    push({ index, transition.to, next_count, length, element }, nullptr, 0);
-                    return;
+                    return push({ index, transition.to, next_count, length, element }, nullptr, 0);
                 }
                 // an edge that the piece shares with the path before it is counted once
                 uint64_t added = 0;
@@ -753,7 +887,7 @@ void PatternSearch::expand(uint32_t index)
                                         next_count,
                                         length + added,
                                         piece.end_element() };
-                push(arrival, &piece, transition.step);
+                return push(arrival, &piece, transition.step);
             };
 
             stat_step_runs++;
@@ -762,7 +896,7 @@ void PatternSearch::expand(uint32_t index)
                 const auto number = static_cast<uint32_t>(&transition - &automaton.transitions[position][0]);
                 if (element.is_edge) {
                     const Taken by { position, number, element.end_node().id, next_count, false };
-                    expand_range(transition.step, element, by, take);
+                    expand_range(transition.step, element, by, index, length, take);
                     continue;
                 }
                 // At a node, after each edge that the step can start with, in the order in which
@@ -772,7 +906,7 @@ void PatternSearch::expand(uint32_t index)
                 while (auto edge = range->pattern->next_first_edge()) {
                     stat_first_edges++;
                     const Taken by { position, number, edge->end_node().id, next_count, true };
-                    expand_range(transition.step, *edge, by, take);
+                    expand_range(transition.step, *edge, by, index, length, take);
                 }
                 continue;
             }
@@ -785,8 +919,30 @@ void PatternSearch::expand(uint32_t index)
     }
 }
 
+// SHORTEST k GROUP: what the edges of one length took, among the k earlier lengths that took most. A
+// candidate is taken by the lengths whose least candidate (after) is at or below it: once k such
+// lengths are kept, a later one pushes none from the greatest of them on (see TakenBounds)
+void PatternSearch::add_earlier(TakenBounds& bounds, bool after) const
+{
+    auto& earlier = bounds.earlier;
+    const auto at = std::find_if(earlier.begin(), earlier.end(), [&](uint32_t bound) {
+        return after ? bounds.current < bound : bounds.current > bound;
+    });
+    earlier.insert(at, bounds.current);
+    if (earlier.size() > kept_lengths) {
+        earlier.pop_back();
+    }
+}
+
 template<typename Take>
-void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, const Taken& by, Take&& take)
+void PatternSearch::expand_range(
+    int32_t step_index,
+    const PathElement& edge,
+    const Taken& by,
+    uint32_t parent,
+    uint64_t length,
+    Take&& take
+)
 {
     auto& step = *automaton.steps[step_index];
     const RangeStep& range = *range_steps[step_index];
@@ -833,6 +989,8 @@ void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, co
     std::vector<Candidate> read;
     // the elements of their pieces after the first
     std::vector<uint64_t> words;
+    // ALL SHORTEST: the first edge's own pieces, pushed once the node is known to be ranged or not
+    std::vector<PathBinding> own_pieces;
     // the kind of the values read while they are of one, or integers and floats, else 0
     uint64_t kind = UINT64_MAX;
     // whether every value read compares with a float as itself
@@ -856,7 +1014,11 @@ void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, co
             read.push_back(keep(*piece, step_index, value, pieces, words));
         }
         if (passes) {
-            take(std::move(*piece));
+            if (all_shortest) {
+                own_pieces.push_back(std::move(*piece));
+            } else {
+                take(std::move(*piece));
+            }
         }
     }
     range.filter->skip_condition(nullptr);
@@ -864,6 +1026,11 @@ void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, co
     if (pieces == 0) {
         return;
     }
+    const auto take_own_pieces = [&]() {
+        for (auto& piece : own_pieces) {
+            take(std::move(piece));
+        }
+    };
     if (first_edge) {
         if (kind == INTS_AND_FLOATS && !exact) {
             kind = 0;
@@ -871,6 +1038,7 @@ void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, co
         Candidates& added = candidates[at];
         added.ranged = kind != 0 && read.size() >= RANGE_MIN;
         if (!added.ranged) {
+            take_own_pieces();
             return;
         }
         stat_range_reads++;
@@ -890,14 +1058,19 @@ void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, co
         added.sorted = std::move(read);
         added.words = std::move(words);
         added.kind = kind;
-        // what the edge took, as the step returned it
-        if (ranks_at(own_value, kind)) {
-            const auto [from, to] = allowed(added.sorted, kind, own_value);
-            taken[by] = range.after ? from : to;
+        if (!ranks_at(own_value, kind)) {
+            take_own_pieces();
+            return;
         }
-        return;
-    }
-    if (!ranks_at(own_value, found->second.kind)) {
+        if (!all_shortest) {
+            // what the edge took, as the step returned it
+            const auto [from, to] = allowed(added.sorted, kind, own_value);
+            taken[by] = { range.after ? from : to };
+            return;
+        }
+        // ALL SHORTEST: the edge joins its group, and takes its pieces from the range as a later edge
+        found = candidates.find(at);
+    } else if (!ranks_at(own_value, found->second.kind)) {
         run_as_is();
         return;
     }
@@ -905,14 +1078,45 @@ void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, co
     // what the value allows, less what an earlier edge took by the same transition and count
     const auto& sorted = found->second.sorted;
     auto [from, to] = allowed(sorted, found->second.kind, own_value);
-    auto [entry, inserted] = taken.try_emplace(by, range.after ? static_cast<uint32_t>(sorted.size()) : 0);
-    uint32_t& bound = entry->second;
-    if (range.after) {
-        to = std::min(to, bound);
-        bound = std::min(bound, from);
+    const uint32_t none = range.after ? static_cast<uint32_t>(sorted.size()) : 0;
+    TakenBounds& bounds = taken.try_emplace(by, TakenBounds { none }).first->second;
+    // ALL SHORTEST: the edge is a way into the states of every candidate it allows, whichever edge of
+    // its group pushed them (see Group)
+    uint32_t group = NONE;
+    if (all_shortest) {
+        if (bounds.group == NONE || bounds.length != length) {
+            // SHORTEST k GROUP: the edges of the length before are done, and are one more length
+            // that took what they took
+            if (kept_lengths != 1) {
+                if (bounds.group != NONE) {
+                    add_earlier(bounds, range.after);
+                }
+                bounds.current = none;
+            }
+            bounds.group = static_cast<uint32_t>(groups.size());
+            bounds.length = length;
+            groups.push_back({ range.after, false, {} });
+        }
+        group = bounds.group;
+        groups[group].members.push_back({ parent, range.after ? from : to, edge });
+        stat_members++;
+    }
+    if (kept_lengths != 1) {
+        // less what k earlier lengths took, and what an edge of this length took (see TakenBounds)
+        const uint32_t cut = bounds.earlier.size() >= kept_lengths ? bounds.earlier.back() : none;
+        if (range.after) {
+            to = std::min({ to, cut, bounds.current });
+            bounds.current = std::min(bounds.current, from);
+        } else {
+            from = std::max({ from, cut, bounds.current });
+            bounds.current = std::max(bounds.current, to);
+        }
+    } else if (range.after) {
+        to = std::min(to, bounds.bound);
+        bounds.bound = std::min(bounds.bound, from);
     } else {
-        from = std::max(from, bound);
-        bound = std::max(bound, to);
+        from = std::max(from, bounds.bound);
+        bounds.bound = std::max(bounds.bound, to);
     }
     if (from >= to) {
         return;
@@ -926,7 +1130,12 @@ void PatternSearch::expand_range(int32_t step_index, const PathElement& edge, co
         return sorted[a].order < sorted[b].order;
     });
     for (const auto i : picked) {
-        take(piece_of(sorted[i], found->second.words, edge));
+        const uint32_t pushed = take(piece_of(sorted[i], found->second.words, edge));
+        if (group != NONE && pushed != NONE) {
+            ways[pushed].group = group;
+            ways[pushed].candidate = i;
+            stat_shared++;
+        }
     }
 }
 
@@ -981,27 +1190,54 @@ std::unique_ptr<PathBinding> PatternSearch::build(uint32_t index) const
     auto path = std::make_unique<PathBinding>();
     path->elements.reserve(size);
     for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
-        const State& state = states[*it];
-        uint64_t word = state.piece;
-        bool first = true;
-        for (const ElementLayout& layout : layouts[state.layout].elements) {
-            const PathElement element = element_at(word, layout);
-            word += layout.extras ? 4 : 1;
-            // as concat joins a piece to the path: its first element, if it is the last one of the
-            // path, gets the variables of both
-            if (std::exchange(first, false) && !path->elements.empty()
-                && path->elements.back().element.is_edge == element.is_edge)
-            {
-                assert(path->elements.back().element == element);
-                for (auto var : layout.vars) {
-                    path->elements.back().vars.insert(var);
-                }
-                continue;
-            }
-            path->elements.push_back({ element, layout.vars });
-        }
+        append_piece(*path, states[*it], nullptr);
     }
     return path;
+}
+
+std::unique_ptr<PathBinding> PatternSearch::build(const std::vector<Link>& links) const
+{
+    size_t size = 0;
+    for (const auto& link : links) {
+        if (!(states[link.way].layout & ADDED_NOTHING)) {
+            size += layouts[states[link.way].layout].elements.size();
+        }
+    }
+    auto path = std::make_unique<PathBinding>();
+    path->elements.reserve(size);
+    for (auto it = links.rbegin(); it != links.rend(); ++it) {
+        const State& state = states[it->way];
+        if (state.layout & ADDED_NOTHING) {
+            continue;
+        }
+        // a way for a group: the piece after one of its edges
+        const PathElement* edge = it->member == NONE ? nullptr
+                                                     : &groups[ways[it->way].group].members[it->member].edge;
+        append_piece(*path, state, edge);
+    }
+    return path;
+}
+
+void PatternSearch::append_piece(PathBinding& path, const State& state, const PathElement* front) const
+{
+    uint64_t word = state.piece;
+    bool first = true;
+    for (const ElementLayout& layout : layouts[state.layout].elements) {
+        const PathElement element = first && front != nullptr ? *front : element_at(word, layout);
+        word += layout.extras ? 4 : 1;
+        // as concat joins a piece to the path: its first element, if it is the last one of the
+        // path, gets the variables of both
+        if (std::exchange(first, false) && !path.elements.empty()
+            && path.elements.back().element.is_edge == element.is_edge)
+        {
+            assert(path.elements.back().element == element);
+            for (auto var : layout.vars) {
+                path.elements.back().vars.insert(var);
+            }
+            continue;
+        }
+        path.elements.push_back({ element, layout.vars });
+    }
 }
 
 std::unique_ptr<PathBinding> PatternSearch::next()
@@ -1009,6 +1245,9 @@ std::unique_ptr<PathBinding> PatternSearch::next()
     // no node can end a match
     if (ends_known && end_ids.empty()) {
         return nullptr;
+    }
+    if (all_shortest) {
+        return next_shortest();
     }
     while (true) {
         uint32_t index;
@@ -1046,6 +1285,103 @@ std::unique_ptr<PathBinding> PatternSearch::next()
     }
 }
 
+void PatternSearch::descend(uint32_t way)
+{
+    while (way != NONE) {
+        const Way& of_way = ways[way];
+        Link link { way, NONE };
+        if (of_way.group != NONE) {
+            // the first member to take its candidate, once the members are sorted
+            [[maybe_unused]] const uint32_t count = takers(of_way.group, of_way.candidate);
+            assert(count > 0);
+            link.member = 0;
+        }
+        chain.push_back(link);
+        way = parent_of(link);
+    }
+}
+
+uint32_t PatternSearch::takers(uint32_t group, uint32_t candidate)
+{
+    Group& of = groups[group];
+    if (!of.sorted) {
+        // those that take each candidate first: the least bounds after, the greatest before
+        std::stable_sort(of.members.begin(), of.members.end(), [&](const Member& a, const Member& b) {
+            return of.after ? a.bound < b.bound : a.bound > b.bound;
+        });
+        of.sorted = true;
+    }
+    const auto end = std::partition_point(of.members.begin(), of.members.end(), [&](const Member& member) {
+        return of.after ? member.bound <= candidate : member.bound > candidate;
+    });
+    return static_cast<uint32_t>(end - of.members.begin());
+}
+
+std::unique_ptr<PathBinding> PatternSearch::next_shortest()
+{
+    while (true) {
+        // the paths are listed from memory, where no scan sees that the query has to stop
+        if (MDB_unlikely(get_query_ctx().thread_info.interruption_requested)) {
+            throw InterruptedException();
+        }
+        if (!chain.empty()) {
+            auto path = build(chain);
+            // The next chain: from the start on, the first way that has another into its state
+            // after it, or another member of its group, takes that one, and the first ways into the
+            // states before it follow
+            while (!chain.empty()) {
+                const Link link = chain.back();
+                chain.pop_back();
+                const Way& way = ways[link.way];
+                if (link.member != NONE && link.member + 1 < takers(way.group, way.candidate)) {
+                    const Link next { link.way, link.member + 1 };
+                    chain.push_back(next);
+                    descend(parent_of(next));
+                    break;
+                }
+                if (way.next != NONE) {
+                    descend(way.next);
+                    break;
+                }
+            }
+            stat_rows++;
+            // The steps ran in the order of the search and left their last values in the row. The
+            // parent sets the variables of the path; those of a branch not taken must be null
+            assign_nulls();
+            return path;
+        }
+        // every node that can end a match is reached, and the queue has passed them
+        if (!by_length.empty() && past_ends(by_length.top().first)) {
+            by_length = {};
+            stat_stopped++;
+        }
+        // An end is listed once the queue has passed it: no way into it or into a state before it
+        // can come, as they have at most its edges, and the states with at most its edges are
+        // expanded
+        if (next_end < ends_found.size()
+            && (by_length.empty() || by_length.top().first > states[ends_found[next_end]].length))
+        {
+            descend(ends_found[next_end++]);
+            continue;
+        }
+        uint32_t index;
+        if (!pop(index)) {
+            // the queue ran out: the ends found are listed before the next start
+            if (next_end < ends_found.size()) {
+                continue;
+            }
+            if (!next_start()) {
+                return nullptr;
+            }
+            continue;
+        }
+        expand(index);
+        if (states[index].position == automaton.last_position) {
+            ends_found.push_back(index);
+        }
+    }
+}
+
 void PatternSearch::print(std::ostream& os, int indent, bool stats)
 {
     std::string range_list;
@@ -1062,9 +1398,20 @@ void PatternSearch::print(std::ostream& os, int indent, bool stats)
             os << " ranges: " << stat_ranges << " range_reads: " << stat_range_reads
                << " first_edges: " << stat_first_edges;
         }
+        if (all_shortest) {
+            os << " ways: " << stat_ways << " shared: " << stat_shared << " members: " << stat_members;
+        }
+        if (kept_lengths != 1) {
+            os << " later_lengths: " << stat_later_lengths;
+        }
         os << "]\n";
     }
-    os << std::string(indent, ' ') << "PatternSearch(" << (shortest ? "ANY SHORTEST" : "ANY");
+    os << std::string(indent, ' ') << "PatternSearch(";
+    if (all_shortest && kept_lengths != 1) {
+        os << "SHORTEST " << kept_lengths << " GROUP";
+    } else {
+        os << (all_shortest ? "ALL SHORTEST" : (shortest ? "ANY SHORTEST" : "ANY"));
+    }
     if (ends) {
         os << ", ends: " << ends->var << (ends->scan ? "" : ", bound before");
     }

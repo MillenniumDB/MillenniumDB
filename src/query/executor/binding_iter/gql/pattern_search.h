@@ -9,6 +9,7 @@
 #include <vector>
 
 #include <boost/container/flat_set.hpp>
+#include <boost/container/small_vector.hpp>
 #include <boost/unordered/unordered_flat_map.hpp>
 #include <boost/unordered/unordered_flat_set.hpp>
 
@@ -29,8 +30,9 @@ struct PatternEnds {
     std::unique_ptr<BindingIter> scan;
 };
 
-// One search for a whole path pattern under ANY or ANY SHORTEST: it returns one path for each first
-// and last element.
+// One search for a whole path pattern under ANY or ANY SHORTEST, which return one path for each first
+// and last element, or ALL SHORTEST, which returns every shortest path of each, and SHORTEST k GROUP,
+// every path whose number of edges is among the k least of each.
 //
 // It searches a PatternAutomaton from the paths of a source. A step is run with set_left_boundary
 // and next, as the planner's tree would run it, so conditions, MATCH COLLAPSE and endpoints work as
@@ -45,6 +47,21 @@ struct PatternEnds {
 // reached, ANY SHORTEST in the order of their edges. When the nodes that can end a match are known
 // and few, the search of a start stops once it has returned a path to each.
 //
+// ALL SHORTEST takes the states in the order of their edges too, and expands each once, at its least
+// number of edges. A state keeps every way in with that number, a parent and the piece it added,
+// and a shortest path is a chain of such ways from a start: what can follow a path depends on its
+// state alone, so a path that reaches a state with more edges is a prefix of no shortest path. The
+// paths of an end are listed once the queue has passed its number of edges, when no way into it or
+// into a state before it can come. When the nodes that can end a match are known and few, no path
+// longer than the shortest to each of them is kept. Under a range step, the edges into a busy node
+// share their ways in (see Group).
+//
+// SHORTEST k GROUP is ALL SHORTEST with k groups, and ALL SHORTEST is SHORTEST 1 GROUP. Unless k is 1,
+// the number of edges is part of a state's key, and a state is expanded once for each of its k least
+// numbers of edges, in their order: a path in the first k groups of its pair reaches each state with
+// one of them, as k shorter ways to the state, of k numbers of edges, would give the pair k shorter
+// ones.
+//
 // It is only right when what can follow a partial path depends on its state alone. The planner
 // builds it when no variable that the pattern binds is in two of its linear patterns, and no
 // condition of the pattern reads more than its own part or the two ends of the path.
@@ -56,12 +73,29 @@ struct PatternEnds {
 // and the step goes on from each as from an edge.
 class PatternSearch : public PathBindingIter {
 public:
+    // What the search returns for each first and last element
+    struct Selection {
+        enum Kind {
+            ANY, // the first path that reaches it
+            ANY_SHORTEST, // a shortest path
+            ALL_SHORTEST, // every path whose number of edges is among the least groups of the pair
+        };
+        Kind kind;
+        // ALL_SHORTEST: 1 for ALL SHORTEST, k for SHORTEST k GROUP
+        uint64_t groups = 1;
+
+        Selection(Kind kind, uint64_t groups = 1) :
+            kind(kind),
+            groups(groups)
+        { }
+    };
+
     // one_node_starts: the source is the scan of one node, as the planner built it
     PatternSearch(
         std::unique_ptr<PathBindingIter> source,
         bool one_node_starts,
         PatternAutomaton automaton,
-        bool shortest,
+        Selection selection,
         std::optional<PatternEnds> ends
     );
 
@@ -117,15 +151,18 @@ private:
         uint32_t last; // where its last element starts among them
     };
 
-    // a position, the element reached there, and the count of the loop, capped at its lower bound
+    // a position, the element reached there, and the count of the loop, capped at its lower bound;
+    // under SHORTEST k GROUP, unless k is 1, the number of edges too, else 0
     struct Key {
         uint32_t position;
         PathElement element;
         uint64_t count;
+        uint64_t length = 0;
 
         bool operator==(const Key& other) const noexcept
         {
-            return position == other.position && count == other.count && element == other.element;
+            return position == other.position && count == other.count && length == other.length
+                && element == other.element;
         }
     };
 
@@ -135,6 +172,9 @@ private:
             uint64_t h = PathElementHash()(key.element);
             h ^= (key.position * 0xC2B2AE3D27D4EB4FULL) + (h << 6) + (h >> 2);
             h ^= (key.count * 0x165667B19E3779F9ULL) + (h << 6) + (h >> 2);
+            if (key.length != 0) {
+                h ^= (key.length * 0x27D4EB2F165667C5ULL) + (h << 6) + (h >> 2);
+            }
             return h;
         }
     };
@@ -147,7 +187,12 @@ private:
     // a scan of several elements is in the middle of a start
     bool one_node_starts = false;
     PatternAutomaton automaton;
+    // in the order of their edges: ANY SHORTEST and ALL SHORTEST
     const bool shortest;
+    // ALL SHORTEST and SHORTEST k GROUP, which keep the paths of the kept_lengths least numbers of
+    // edges of each pair: 1 for ALL SHORTEST, k for SHORTEST k GROUP, 1 for the others
+    const bool all_shortest;
+    const uint64_t kept_lengths;
 
     // unless the starts are one node each: the paths of the source, grouped by their first
     // element, in the order they came
@@ -163,9 +208,22 @@ private:
     // starts after them, the layout of its last piece, or NONE
     std::vector<Layout> layouts;
     std::vector<uint32_t> last_layout;
+
+    // ALL SHORTEST: what each state is as a way into its key with the least edges. The first of them
+    // is the one the table keeps the key under (see Seen)
+    struct Way {
+        uint32_t next = NONE; // the next way into its key with as few edges
+        // the group whose edges into a busy node it stands for, if any, and the index of its piece
+        // among the node's sorted candidates
+        uint32_t group = NONE;
+        uint32_t candidate = 0;
+    };
+    std::vector<Way> ways;
+
     // ANY: in the order they are reached
     std::deque<uint32_t> fifo;
-    // ANY SHORTEST: in the order of their edges, and of arrival among paths of one length
+    // ANY SHORTEST and ALL SHORTEST: in the order of their edges, and of arrival among paths of one
+    // length
     using Queued = std::pair<uint64_t, uint32_t>;
     std::priority_queue<Queued, std::vector<Queued>, std::greater<>> by_length;
     // Where paths meet, the paths that arrive are merged in a state: where transitions meet, at the
@@ -178,7 +236,13 @@ private:
     // shortest path that waits in the queue, as (edges, count). One flat table, so that a push and
     // a pop look a state up once and no state allocates. It holds no key: an entry is kept under
     // the index of the first state reached with its key, whose position, element and count give
-    // the key, and is found by the key
+    // the key, and is found by the key.
+    //
+    // ALL SHORTEST: waiting_length is the least number of edges with which the state was reached,
+    // and the entry is kept under the first state reached with it, the one that is queued and
+    // expanded, from which its other ways in are listed. settled is 0 once it was expanded. Under
+    // SHORTEST k GROUP, unless k is 1, the number of edges is part of the key, so a state has an
+    // entry for each number of edges with which it was reached (see lengths_settled)
     struct Seen {
         uint64_t settled = UINT64_MAX;
         uint64_t waiting_length = UINT64_MAX;
@@ -222,6 +286,10 @@ private:
         }
     };
     boost::unordered_flat_map<uint32_t, Seen, SeenHash, SeenEqual> seen;
+    // SHORTEST k GROUP, unless k is 1: for each state, by its key with no number of edges, how many
+    // numbers of edges it was expanded with. Once it has k, no path that reaches it again is in the
+    // first k groups of its pair: the queue gives the states in the order of their edges
+    boost::unordered_flat_map<Key, uint32_t, KeyHash> lengths_settled;
 
     // A range step follows an edge, under MATCH COLLAPSE, and one of its conditions compares a
     // value of that edge with a value of the rest of the step: WHERE x.ts < y.ts. No other
@@ -320,9 +388,41 @@ private:
             return h ^ (key.at_node ? 0x5555555555555555ULL : 0);
         }
     };
-    boost::unordered_flat_map<Taken, uint32_t, TakenHash> taken;
+    struct TakenBounds {
+        uint32_t bound;
+        // ALL SHORTEST: the group of the edges at the end of the longest paths so far, and their length
+        uint32_t group = NONE;
+        uint64_t length = 0;
+        // SHORTEST k GROUP, unless k is 1: of the edges of that length, the lowest candidate taken
+        // (after), or the one past the highest (before); and of the earlier lengths the k that took
+        // most, the least (after) or the greatest (before) first. A candidate that k earlier lengths
+        // took reaches its state with k smaller numbers of edges, so a later edge does not push it
+        // again; within one length, the first edge that takes a candidate pushes it for the group
+        uint32_t current = 0;
+        boost::container::small_vector<uint32_t, 2> earlier {};
+    };
+    boost::unordered_flat_map<Taken, TakenBounds, TakenHash> taken;
     // the candidates an edge takes, in the order the step returned them
     std::vector<uint32_t> picked;
+
+    // ALL SHORTEST, under a range step: the edges into a node that took from its sorted candidates
+    // by one transition and count, at the end of paths of one length. Each takes what its value
+    // allows, and a candidate that several take is a piece after each, with the same edges more. It
+    // is pushed once, by the first, and its state keeps one way for all of them, which the listing
+    // goes through: so memory stays linear in the edges, where a way for each edge and candidate
+    // would be quadratic at a busy node. An edge takes no candidate that an edge of a shorter path
+    // took (see taken): those reach their states with fewer edges
+    struct Member {
+        uint32_t parent; // the state that went on after the edge
+        uint32_t bound; // the first candidate it takes (after), or the one after its last (before)
+        PathElement edge;
+    };
+    struct Group {
+        bool after;
+        bool sorted = false; // the members by bound, those that take each candidate first
+        std::vector<Member> members;
+    };
+    std::vector<Group> groups;
 
     // The nodes that can end a match, read as the search begins, or for each row of the parent when
     // they are a node bound before the pattern. More than MAX_ENDS are not kept: each start is then
@@ -334,6 +434,26 @@ private:
     boost::unordered_flat_set<uint64_t> end_ids;
     // those of them that the current start has answered
     size_t ends_answered = 0;
+    // ALL SHORTEST: those of them that the current start has reached, and the greatest of the least
+    // numbers of edges with which it reached them, as they were when each was first reached. Once
+    // every end is reached, a longer path is a prefix of no shortest path to an end. SHORTEST k
+    // GROUP, unless k is 1: those that it has expanded with k numbers of edges, and the greatest of
+    // their k-th; an end with fewer is never reached so
+    size_t ends_reached = 0;
+    uint64_t ends_length = 0;
+
+    // ALL SHORTEST: the states at the last position that the current start has expanded, in the
+    // order of their edges, and the first of them whose paths are not listed yet
+    std::vector<uint32_t> ends_found;
+    size_t next_end = 0;
+    // The ways of the path being listed, from its end to its start: each a way into the state that
+    // the one before went on from, the first of them into a state at the last position. A way that
+    // stands for a group is one of its members, by their sorted order
+    struct Link {
+        uint32_t way;
+        uint32_t member;
+    };
+    std::vector<Link> chain;
 
     // counters, for print
     uint64_t stat_starts = 0;
@@ -346,6 +466,13 @@ private:
     uint64_t stat_ranges = 0; // edges whose pieces were taken from a range
     uint64_t stat_range_reads = 0; // busy nodes read for a range step
     uint64_t stat_first_edges = 0; // edges that a range step read alone at a node
+    // ALL SHORTEST: ways into a state besides the first with as few edges, ways for a group, and edges
+    // of groups
+    uint64_t stat_ways = 0;
+    uint64_t stat_shared = 0;
+    uint64_t stat_members = 0;
+    // SHORTEST k GROUP: states expanded with a second or later number of edges
+    uint64_t stat_later_lengths = 0;
 
     void load_ends();
     void load_starts();
@@ -354,7 +481,8 @@ private:
     void push_start(PathBinding&& path);
     void clear_search();
 
-    Key key_of(uint32_t position, const PathElement& element, uint64_t count) const;
+    // edges: those of the path, part of the key under SHORTEST k GROUP unless k is 1
+    Key key_of(uint32_t position, const PathElement& element, uint64_t count, uint64_t edges) const;
     static uint32_t hash_of(const Key& key)
     {
         return static_cast<uint32_t>(KeyHash()(key));
@@ -372,14 +500,50 @@ private:
     PathElement element_of(uint32_t index) const;
     Key key_of_state(uint32_t index) const;
 
-    void push(const Arrival& arrival, const PathBinding* piece, size_t step);
+    // the index of the state pushed, or NONE
+    uint32_t push(const Arrival& arrival, const PathBinding* piece, size_t step);
+    uint32_t push_way(const Arrival& arrival, const PathBinding* piece, size_t step);
+    // a state for an arrival, and its piece
+    uint32_t add_state(const Arrival& arrival, const PathBinding* piece, size_t step, uint32_t hash);
     bool pop(uint32_t& index);
+    bool pop_way(uint32_t& index);
+    // SHORTEST k GROUP: how many numbers of edges a state was expanded with, by its key with no
+    // number of edges; and whether it is expanded with those of a state taken from the queue, as one
+    // of its k least
+    uint32_t lengths_settled_of(Key key) const;
+    bool settle_length(uint32_t index, Key key);
+    // ALL SHORTEST: whether a path of these many edges is longer than the shortest to every node
+    // that can end a match; under SHORTEST k GROUP, than the k-th least number of edges of each
+    bool past_ends(uint64_t length) const
+    {
+        return ends_known && ends_reached == end_ids.size() && length > ends_length;
+    }
+    // ALL SHORTEST: the paths of the ends found, once the queue has passed them
+    std::unique_ptr<PathBinding> next_shortest();
+    // adds a way and the first way into each state before it, down to a start, to chain
+    void descend(uint32_t way);
+    uint32_t parent_of(const Link& link) const
+    {
+        return link.member == NONE ? states[link.way].parent
+                                   : groups[ways[link.way].group].members[link.member].parent;
+    }
+    // how many members of a group take a candidate: the first ones, once they are sorted
+    uint32_t takers(uint32_t group, uint32_t candidate);
+    void add_earlier(TakenBounds& bounds, bool after) const;
     static std::vector<bool> meeting_positions(const PatternAutomaton& automaton);
     static std::optional<RangeStep> range_step(PathBindingIter& step);
     void expand(uint32_t index);
-    // Runs a range step after an edge, and gives take the pieces to push, in the step's order
+    // Runs a range step after an edge, and gives take the pieces to push, in the step's order.
+    // parent: the state that goes on after the edge; length: the edges of its path
     template<typename Take>
-    void expand_range(int32_t step_index, const PathElement& edge, const Taken& by, Take&& take);
+    void expand_range(
+        int32_t step_index,
+        const PathElement& edge,
+        const Taken& by,
+        uint32_t parent,
+        uint64_t length,
+        Take&& take
+    );
     // a piece of a range step kept as a candidate, and the piece of a candidate after an edge
     Candidate keep(
         const PathBinding& piece,
@@ -391,6 +555,11 @@ private:
     PathBinding
         piece_of(const Candidate& candidate, const std::vector<uint64_t>& words, const PathElement& edge)
             const;
+    // the path of a state, from the parents of each state
     std::unique_ptr<PathBinding> build(uint32_t index) const;
+    // the path of a chain of ways, from its end to its start
+    std::unique_ptr<PathBinding> build(const std::vector<Link>& links) const;
+    // adds the piece of a state to a path, with front, if given, for its first element
+    void append_piece(PathBinding& path, const State& state, const PathElement* front) const;
 };
 } // namespace GQL
